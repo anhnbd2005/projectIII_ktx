@@ -1,0 +1,32 @@
+{
+  "name": "ktx-management-react-node-sqlite",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "node server/src/index.js",
+    "dev:web": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "start": "node server/src/index.js",
+    "test": "node --test tests/*.test.mjs",
+    "check:server": "node --check server/src/index.js && node --check server/src/db.js && node --check server/src/api.js && node --check server/src/allocation-engine.js && node --check server/src/auth.js && node --check server/src/config.js && node --check server/scripts/init-db.js && node --check server/scripts/seed.js && node --check server/scripts/status.js && node --check server/scripts/backup.js && node --check server/scripts/check-db.js",
+    "db:init": "node server/scripts/init-db.js",
+    "db:migrate": "node server/scripts/init-db.js",
+    "db:seed": "node server/scripts/seed.js",
+    "db:status": "node server/scripts/status.js",
+    "db:backup": "node server/scripts/backup.js",
+    "db:check": "node server/scripts/check-db.js"
+  },
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "vite": "7.1.0"
+  }
+}

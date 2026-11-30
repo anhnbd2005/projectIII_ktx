@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+*.sqlite
+*.sqlite-*
+server/data/
+coverage/
+.DS_Store
+*.db
+*.db-*
+backups/
+.npm/

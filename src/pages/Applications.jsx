@@ -1,0 +1,101 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { api, dateTime, label, money } from '../api.js';
+import { Button, Empty, ErrorBanner, Field, Hint, Loading, Panel, Section, Table, Tag, TimeCell } from '../components/UI.jsx';
+import { useResources } from '../hooks.js';
+
+export function ApplicationReviewPage({notify}) {
+  const {data,loading,error,reload}=useResources(['/api/rounds','/api/applications']);
+  const rounds=data['/api/rounds']||[], applications=data['/api/applications']||[];
+  const [round,setRound]=useState(''),[status,setStatus]=useState('TAT_CA');
+  const [review,setReview]=useState(null),[reason,setReason]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [fifo,setFifo]=useState(null),[fifoError,setFifoError]=useState('');
+  const filtered=applications.filter(x=>(!round||x.round_code===round) && (status==='TAT_CA'||x.status===status));
+  const targetRound=round || rounds[0]?.code || '';
+  useEffect(()=>{if(!targetRound){setFifo(null);return;}
+    api('GET',`/api/fifo/${encodeURIComponent(targetRound)}`).then(setFifo).then(()=>setFifoError('')).catch(e=>{setFifo(null);setFifoError(e.message);});
+  },[targetRound,applications.length]);
+  async function submitReview(e){
+    e.preventDefault(); if(!review)return;
+    setBusy(true);
+    try{
+      const x=await api('PATCH',`/api/applications/${review.code}/review`,{status:review.status,reason});
+      notify(x.message);setReview(null);setReason('');await reload();
+      if(targetRound){const next=await api('GET',`/api/fifo/${targetRound}`);setFifo(next);}
+    }catch(e){notify(e.message,'error');}finally{setBusy(false);}
+  }
+  function reviewForm(a,s){setReview({code:a.code,status:s,name:a.student_name});setReason('');}
+  return <Section title="Xét duyệt hồ sơ nội trú" subtitle="Kiểm tra điều kiện đăng ký, phê duyệt Đạt/Không đạt hoặc yêu cầu bổ sung. Không chấm DiemXetDuyet.">
+    <Panel title="Bộ lọc hồ sơ">
+      <div className="filter-row">
+        <Field label="Đợt đăng ký"><select value={round} onChange={e=>{setRound(e.target.value);setReview(null);}}><option value="">Tất cả các đợt</option>{rounds.map(x=><option value={x.code} key={x.code}>{x.title} ({x.code})</option>)}</select></Field>
+        <Field label="Trạng thái hồ sơ"><select value={status} onChange={e=>setStatus(e.target.value)}><option value="TAT_CA">Tất cả</option>{['CHO_DUYET','CHO_BO_SUNG','DAT','KHONG_DAT'].map(x=><option value={x} key={x}>{label(x)}</option>)}</select></Field>
+      </div>
+    </Panel>
+    {review && <Panel title={`Xác nhận kết quả: ${review.name}`} className="accent-panel">
+      <form onSubmit={submitReview}>
+        <p className="review-preview">Bạn sắp chuyển hồ sơ <strong>{review.code}</strong> sang <Tag value={review.status}/>.</p>
+        <Field label={review.status==='DAT'?'Ghi chú (không bắt buộc)':'Lý do / yêu cầu bổ sung'} required={review.status!=='DAT'}>
+          <textarea rows={3} maxLength={255} required={review.status!=='DAT'} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ghi rõ lý do để sinh viên theo dõi"/>
+        </Field>
+        <div className="form-actions"><Button type="submit" disabled={busy}>{busy?'Đang xử lý…':'Xác nhận kết quả'}</Button><Button variant="quiet" onClick={()=>setReview(null)}>Hủy</Button></div>
+      </form>
+    </Panel>}
+    <Panel title={`Danh sách hồ sơ (${filtered.length})`} subtitle="Hồ sơ xếp theo thời điểm nộp, mã hồ sơ dùng để phá hòa.">
+      <ErrorBanner message={error}/>{loading?<Loading/>:<Table headers={['Mã hồ sơ','Sinh viên','Đợt / Loại phòng','Nộp lúc','Trạng thái','Xử lý']} empty={!filtered.length}>
+        {filtered.map(a=><tr key={a.code}><td><strong>{a.code}</strong><small className="subcell">{a.evidence ? 'Có minh chứng' : 'Chưa có minh chứng'}</small></td><td>{a.student_name}<small className="subcell">{a.student_code} · {label(a.priority_group)}</small></td><td>{a.round_title}<small className="subcell">{a.room_type_name}</small></td><td><TimeCell value={a.submitted_at}/></td><td><Tag value={a.status}/>{a.review_reason&&<small className="subcell">{a.review_reason}</small>}</td><td>{a.status==='CHO_DUYET'?<div className="actions"><Button variant="soft" onClick={()=>reviewForm(a,'DAT')}>Duyệt Đạt</Button><Button variant="link" onClick={()=>reviewForm(a,'CHO_BO_SUNG')}>Bổ sung</Button><Button variant="dangerLink" onClick={()=>reviewForm(a,'KHONG_DAT')}>Từ chối</Button></div>:<span className="muted">Đã xử lý</span>}</td></tr>)}
+      </Table>}
+    </Panel>
+    <Panel title="Danh sách xét phân phòng" subtitle="Hồ sơ được sắp xếp theo thời điểm nộp và đối chiếu với chỉ tiêu của từng đợt.">
+      <div className="filter-row"><Field label="Chọn đợt để xem FIFO"><select value={targetRound} onChange={e=>setRound(e.target.value)}>{rounds.map(x=><option key={x.code} value={x.code}>{x.title}</option>)}</select></Field></div>
+      <ErrorBanner message={fifoError}/>
+      {fifo && <>
+        <div className="fifo-info"><div><span>Hồ sơ đạt</span><strong>{fifo.approved_total}</strong></div><div><span>Chỉ tiêu</span><strong>{fifo.quota}</strong></div><div><span>Chờ xét duyệt/bổ sung</span><strong>{fifo.pending_reviews}</strong></div><div><span>Đưa vào phân phòng</span><strong>{fifo.selected.length}</strong></div><div><span>Danh sách chờ</span><strong>{fifo.waiting.length}</strong></div></div>
+        <Table headers={['STT FIFO','Mã hồ sơ','Sinh viên','Loại phòng','Nộp lúc','Kết quả chọn']} empty={!(fifo.selected.length+fifo.waiting.length)}>
+          {[...fifo.selected.map(x=>({...x,within:true})),...fifo.waiting.map(x=>({...x,within:false}))].map((a,i)=><tr key={a.code}><td><strong>{i+1}</strong></td><td>{a.code}</td><td>{a.full_name}<small className="subcell">{a.student_code}</small></td><td>{a.room_type_code}</td><td>{dateTime(a.submitted_at)}</td><td>{a.within?<span className="tag tag-good">Đưa vào phân phòng</span>:<><span className="tag tag-wait">Danh sách chờ</span><small className="subcell">{a.wait_reason}</small></>}</td></tr>)}
+        </Table>
+        <Hint>{fifo.ready_to_run?'Danh sách đã sẵn sàng để tạo phương án phân phòng. Hệ thống sẽ tiếp tục kiểm tra giới tính, loại phòng và tình trạng giường.':'Chưa thể tạo phương án: cần đóng đợt và xử lý xong tất cả hồ sơ đang chờ xét duyệt hoặc bổ sung.'}</Hint>
+      </>}
+    </Panel>
+  </Section>;
+}
+
+export function StudentRegistrationPage({notify,user}) {
+  const paths=['/api/rounds','/api/room-types','/api/applications'];
+  const {data,loading,error,reload}=useResources(paths);
+  const rounds=data['/api/rounds']||[],types=[...(data['/api/room-types']||[])].sort((a,b)=>a.capacity-b.capacity||b.monthly_fee-a.monthly_fee),applications=data['/api/applications']||[];
+  const [profile,setProfile]=useState(null);
+  const [form,setForm]=useState({round_code:'',room_type_code:'',evidence:''});
+  const selectedType=types.find(t=>t.code===form.room_type_code);
+  const [saving,setSaving]=useState(false);
+  const [supplement,setSupplement]=useState(null),[supplementText,setSupplementText]=useState('');
+  useEffect(()=>{api('GET','/api/students/me').then(x=>setProfile(x.item)).catch(()=>{});},[user.student_code]);
+  const now=new Date().toISOString();
+  const openRounds=rounds.filter(r=>r.status==='DANG_MO'&&r.opens_at<=now&&r.closes_at>=now&&(!profile||r.allowed_group==='TAT_CA'||r.allowed_group===profile.priority_group));
+  const submittedCodes=new Set(applications.map(a=>a.round_code));
+  const notSubmitted=openRounds.filter(r=>!submittedCodes.has(r.code));
+  async function submit(e){e.preventDefault();setSaving(true);try{
+    const x=await api('POST','/api/applications',form);
+    notify(x.message);setForm({round_code:'',room_type_code:'',evidence:''});await reload();
+  }catch(e){notify(e.message,'error');}finally{setSaving(false);}}
+  async function sendSupplement(e){e.preventDefault();if(!supplement)return;setSaving(true);try{
+    const x=await api('PATCH',`/api/applications/${supplement}/supplement`,{evidence:supplementText});
+    notify(x.message);setSupplement(null);setSupplementText('');await reload();
+  }catch(e){notify(e.message,'error');}finally{setSaving(false);}}
+  return <Section title="Đăng ký nội trú" subtitle="Chọn đợt đăng ký còn mở, nộp nguyện vọng loại phòng và theo dõi hồ sơ của bạn.">
+    {profile&&<Panel className="student-info" title="Thông tin sinh viên"><div className="student-summary"><div><span>Mã sinh viên</span><strong>{profile.code}</strong></div><div><span>Họ và tên</span><strong>{profile.full_name}</strong></div><div><span>Giới tính</span><strong>{label(profile.gender)}</strong></div><div><span>Nhóm đăng ký</span><strong>{label(profile.priority_group)}</strong></div></div></Panel>}
+    <Panel title="Nộp hồ sơ đăng ký mới" subtitle="Mỗi sinh viên chỉ nộp một hồ sơ trong một đợt."><ErrorBanner message={error}/>{loading?<Loading/>:notSubmitted.length===0?<Empty message="Hiện không có đợt mở phù hợp, hoặc bạn đã nộp hồ sơ cho các đợt đó."/>:<form onSubmit={submit}>
+      <div className="form-grid">
+        <Field label="Đợt đăng ký" required><select required value={form.round_code} onChange={e=>setForm({...form,round_code:e.target.value})}><option value="">Chọn đợt</option>{notSubmitted.map(r=><option key={r.code} value={r.code}>{r.title} · {label(r.allowed_group)} · hạn {dateTime(r.closes_at)}</option>)}</select></Field>
+        <Field label="Loại phòng mong muốn" required hint={selectedType?`${money(selectedType.monthly_fee)}/tháng · định mức ${selectedType.electricity_allowance} kWh điện, ${selectedType.water_allowance} m³ nước mỗi người`:undefined}><select required value={form.room_type_code} onChange={e=>setForm({...form,room_type_code:e.target.value})}><option value="">Chọn loại phòng</option>{types.map(t=><option key={t.code} value={t.code}>{t.name}</option>)}</select></Field>
+        <Field label="Minh chứng / ghi chú (nếu có)" hint="Nhập mã hồ sơ hoặc thông tin giúp cán bộ đối chiếu minh chứng."><textarea rows={2} maxLength={255} value={form.evidence} onChange={e=>setForm({...form,evidence:e.target.value})} placeholder="Mô tả hoặc mã minh chứng"/></Field>
+      </div>
+      <div className="form-actions"><Button type="submit" disabled={saving}>{saving?'Đang nộp…':'Nộp hồ sơ'}</Button></div>
+      <Hint>Hồ sơ đạt là hồ sơ đủ điều kiện xét phân phòng. Kết quả phòng và giường sẽ được cập nhật sau khi phương án được xác nhận.</Hint>
+    </form>}</Panel>
+    {supplement&&<Panel title={`Bổ sung hồ sơ ${supplement}`} className="accent-panel"><form onSubmit={sendSupplement}><Field label="Minh chứng / thông tin bổ sung" required><textarea required rows={3} value={supplementText} onChange={e=>setSupplementText(e.target.value)} maxLength={255}/></Field><div className="form-actions"><Button type="submit" disabled={saving}>Gửi lại hồ sơ</Button><Button variant="quiet" onClick={()=>setSupplement(null)}>Hủy</Button></div></form></Panel>}
+    <Panel title="Hồ sơ của tôi"><Table headers={['Đợt đăng ký','Loại phòng','Nộp lúc','Kết quả xét duyệt','Thao tác']} empty={!applications.length}>
+      {applications.map(a=><tr key={a.code}><td><strong>{a.round_title}</strong><small className="subcell">{a.code}</small></td><td>{a.room_type_name}</td><td>{dateTime(a.submitted_at)}</td><td><Tag value={a.status}/>{a.review_reason&&<small className="subcell">{a.review_reason}</small>}</td><td>{a.status==='CHO_BO_SUNG'?<Button variant="soft" onClick={()=>{setSupplement(a.code);setSupplementText(a.evidence||'');}}>Bổ sung</Button>:<span className="muted">—</span>}</td></tr>)}
+    </Table></Panel>
+  </Section>;
+}
