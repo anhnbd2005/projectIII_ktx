@@ -6,7 +6,7 @@ import { ActionForm, Button, Empty, ErrorBanner, Field, FilterInput, Hint, Loadi
 const buildingDefault = {code:'',name:'',gender_policy:'NAM',floors:5,status:'HOAT_DONG'};
 const typeDefault = {code:'',name:'',capacity:4,monthly_fee:0,electricity_allowance:0,water_allowance:0};
 const roomDefault = {code:'',building_code:'',room_type_code:'',floor:1,status:'BINH_THUONG'};
-const studentDefault = {code:'',full_name:'',email:'',birth_date:'',gender:'NAM',faculty:'',program:'',cohort:'',hometown_province:'',priority_group:'THUONG',training_score:'',phone:'',initial_password:''};
+const studentDefault = {code:'',full_name:'',email:'',birth_date:'',gender:'NAM',school_code:'',program_code:'',cohort:'',province_code:'',commune_code:'',priority_group:'THUONG',training_score:'',phone:'',initial_password:''};
 const roundDefault = {code:'',title:'',semester:1,academic_year:'2026-2027',opens_at:dateInputNow(),closes_at:dateInputNow(14),quota:100,allowed_group:'TAT_CA',status:'SAP_MO'};
 const options = items=>items.map(x=><option value={x} key={x}>{label(x)}</option>);
 
@@ -153,8 +153,15 @@ export function RoomsPage({notify}) {
 
 export function StudentsPage({notify}) {
   const {data,loading,error,reload}=useResources(['/api/students']);
+  const catalog=useResources(['/api/catalog/schools','/api/catalog/programs','/api/catalog/provinces']);
   const {saving,submit}=useFormSubmit(notify,reload);
   const [form,setForm]=useState(studentDefault),[editing,setEditing]=useState(''),[search,setSearch]=useState('');
+  const communesPath=form.province_code?`/api/catalog/communes?province=${form.province_code}`:'';
+  const communes=useResources(communesPath?[communesPath]:[]);
+  const schools=catalog.data['/api/catalog/schools']||[],provinces=catalog.data['/api/catalog/provinces']||[];
+  const programs=(catalog.data['/api/catalog/programs']||[]).filter(x=>x.school_code===form.school_code);
+  // Hồ sơ cũ chưa gắn danh mục: cho cán bộ thấy chữ đã nhập để chọn lại.
+  const oldValue=(code,value)=>editing&&!code&&value?`Đang ghi: ${value}`:undefined;
   const items=(data['/api/students']||[]).filter(x=>`${x.code} ${x.full_name} ${x.email}`.toLowerCase().includes(search.toLowerCase()));
   function reset(){setForm(studentDefault);setEditing('');}
   return <Section title="Quản lý sinh viên" subtitle="Sinh viên được tạo cùng tài khoản đăng nhập, thông tin quê quán và nhóm đối tượng đăng ký.">
@@ -166,18 +173,20 @@ export function StudentsPage({notify}) {
         {!editing && <Field label="Mật khẩu ban đầu" required><input type="password" required minLength={10} autoComplete="new-password" value={form.initial_password} onChange={e=>setForm({...form,initial_password:e.target.value})}/></Field>}
         <Field label="Giới tính" required><select value={form.gender} onChange={e=>setForm({...form,gender:e.target.value})}>{options(['NAM','NU'])}</select></Field>
         <Field label="Ngày sinh"><input type="date" value={form.birth_date||''} onChange={e=>setForm({...form,birth_date:e.target.value})}/></Field>
-        <Field label="Khoa / Viện" required><input required value={form.faculty} onChange={e=>setForm({...form,faculty:e.target.value})}/></Field>
-        <Field label="Ngành học (nếu có)"><input value={form.program||''} onChange={e=>setForm({...form,program:e.target.value})}/></Field>
+        <Field label="Trường / Khoa" required hint={oldValue(form.school_code,form.faculty)}><select required value={form.school_code||''} onChange={e=>setForm({...form,school_code:e.target.value,program_code:''})}><option value="">Chọn trường/khoa</option>{schools.map(x=><option key={x.code} value={x.code}>{x.name}</option>)}</select></Field>
+        <Field label="Ngành học (nếu có)" hint={oldValue(form.program_code,form.program)}><select disabled={!form.school_code} value={form.program_code||''} onChange={e=>setForm({...form,program_code:e.target.value})}><option value="">{form.school_code?'Chưa xác định':'Chọn trường/khoa trước'}</option>{programs.map(x=><option key={x.code} value={x.code}>{x.code} · {x.name}</option>)}</select></Field>
         <Field label="Khóa" required><input required placeholder="K70" value={form.cohort} onChange={e=>setForm({...form,cohort:e.target.value})}/></Field>
-        <Field label="Quê quán (tỉnh/thành)" required><input required value={form.hometown_province} onChange={e=>setForm({...form,hometown_province:e.target.value})}/></Field>
+        <Field label="Quê quán (tỉnh/thành)" required hint={oldValue(form.province_code,form.hometown_province)}><select required value={form.province_code||''} onChange={e=>setForm({...form,province_code:e.target.value,commune_code:''})}><option value="">Chọn tỉnh/thành</option>{provinces.map(x=><option key={x.code} value={x.code}>{x.name}</option>)}</select></Field>
+        <Field label="Xã / phường (nếu có)"><select disabled={!form.province_code} value={form.commune_code||''} onChange={e=>setForm({...form,commune_code:e.target.value})}><option value="">{form.province_code?'Chưa xác định':'Chọn tỉnh/thành trước'}</option>{(communes.data[communesPath]||[]).map(x=><option key={x.code} value={x.code}>{x.name}</option>)}</select></Field>
         <Field label="Nhóm đối tượng" required><select value={form.priority_group} onChange={e=>setForm({...form,priority_group:e.target.value})}>{options(['THUONG','UT1','UT2','UT3'])}</select></Field>
         <Field label="Điểm rèn luyện (nếu có)"><input type="number" min="0" max="100" value={form.training_score??''} onChange={e=>setForm({...form,training_score:e.target.value})} placeholder="Để trống nếu chưa có"/></Field>
         <Field label="Số điện thoại"><input value={form.phone||''} onChange={e=>setForm({...form,phone:e.target.value})}/></Field>
       </ActionForm>
+      <ErrorBanner message={catalog.error||communes.error}/>
       <Hint>Nhóm đối tượng được sử dụng để áp dụng điều kiện tiếp nhận của từng đợt đăng ký.</Hint>
     </Panel>
-    <Panel title="Danh sách sinh viên" subtitle="Bạn có thể tìm theo mã sinh viên, họ tên hoặc email."><FilterInput value={search} onChange={setSearch}/><ErrorBanner message={error}/>{loading?<Loading/>:<Table headers={['Mã SV','Họ tên','Giới tính','Khoa / Khóa','Quê quán','Đối tượng','Thao tác']} empty={!items.length}>
-      {items.map(x=><tr key={x.code}><td><strong>{x.code}</strong><small className="subcell">{x.email}</small></td><td>{x.full_name}</td><td>{label(x.gender)}</td><td>{x.faculty}<small className="subcell">{x.cohort}</small></td><td>{x.hometown_province}</td><td>{label(x.priority_group)}</td><td><Button variant="link" onClick={()=>{setForm({...x,initial_password:''});setEditing(x.code);window.scrollTo({top:0,behavior:'smooth'});}}>Sửa</Button></td></tr>)}
+    <Panel title="Danh sách sinh viên" subtitle="Bạn có thể tìm theo mã sinh viên, họ tên hoặc email."><FilterInput value={search} onChange={setSearch}/><ErrorBanner message={error}/>{loading?<Loading/>:<Table headers={['Mã SV','Họ tên','Giới tính','Trường, ngành / Khóa','Quê quán','Đối tượng','Thao tác']} empty={!items.length}>
+      {items.map(x=><tr key={x.code}><td><strong>{x.code}</strong><small className="subcell">{x.email}</small></td><td>{x.full_name}</td><td>{label(x.gender)}</td><td>{x.faculty}<small className="subcell">{x.program?`${x.program} · `:''}{x.cohort}</small></td><td>{x.hometown_province}{x.commune_name&&<small className="subcell">{x.commune_name}</small>}</td><td>{label(x.priority_group)}</td><td><Button variant="link" onClick={()=>{setForm({...x,initial_password:''});setEditing(x.code);window.scrollTo({top:0,behavior:'smooth'});}}>Sửa</Button></td></tr>)}
     </Table>}</Panel>
   </Section>;
 }

@@ -53,7 +53,7 @@ Dữ liệu mẫu (tên, quê quán… đều là giả lập) còn có đợt *
 - **Tòa nhà:** thêm/sửa tòa (giới tính, số tầng, trạng thái); hiển thị số phòng và giường trống/tổng; không cho đổi giới tính tòa đã có phòng.
 - **Loại phòng:** sức chứa, tiền ở/tháng, định mức điện nước; không cho giảm sức chứa dưới số giường đã tạo.
 - **Phòng & giường:** tạo phòng (tầng không vượt số tầng của tòa), tạo giường (không vượt sức chứa, không trùng số giường); chỉ đặt tay trạng thái Trống/Bảo trì; hiển thị giường trống/sức chứa.
-- **Sinh viên:** thêm/sửa hồ sơ sinh viên và tài khoản; điểm rèn luyện được để trống (tân sinh viên).
+- **Sinh viên:** thêm/sửa hồ sơ sinh viên và tài khoản; trường/khoa, ngành, tỉnh và xã phường chọn từ danh mục; điểm rèn luyện được để trống (tân sinh viên).
 - **Đợt đăng ký:** thời gian mở/đóng, học kỳ, chỉ tiêu, nhóm đối tượng (tất cả / UT1 / UT2 / UT3 / thường); không đổi chỉ tiêu khi đã có hồ sơ; không mở lại đợt đã đóng.
 - **Xét duyệt hồ sơ:** Đạt / Không đạt / Chờ bổ sung (kèm lý do); xem danh sách hồ sơ theo thứ tự nộp của từng đợt và trạng thái sẵn sàng phân phòng (đợt đã đóng, không còn hồ sơ chờ duyệt).
 - **Phân phòng:** giao diện tạo phương án *Dự kiến* (gọi thuật toán), xem kết quả từng sinh viên, xác nhận phương án, hủy hợp đồng khi sinh viên không nhận phòng (`POST /api/contracts/:code/cancel`).
@@ -74,7 +74,8 @@ Balanced Greedy + Simulated Annealing, theo proposal của dự án.
 | File | Vai trò |
 | --- | --- |
 | `server/db/migrations/006_allocation_reference.sql` | Bảng vùng, 34 tỉnh thành, tên tỉnh cũ; cột `students.program` (ngành) |
-| `server/src/allocation-data.js` | Toàn bộ câu SELECT đầu vào, tra tên tỉnh → mã tỉnh, mã vùng |
+| `server/db/migrations/007_catalog.sql` | Trường/khoa, 68 ngành, 3.321 xã phường; mã danh mục của sinh viên |
+| `server/src/allocation-data.js` | Toàn bộ câu SELECT đầu vào, tra tên → mã cho hồ sơ cũ chưa có mã |
 | `server/src/allocation-engine.js` | Thuật toán, hàm thuần, không đụng CSDL |
 | `server/src/api.js` | Lưu phương án *Dự kiến*, xác nhận trong một giao dịch |
 | `scripts/try-allocation.mjs` | Chạy thử trên CSDL thật, chỉ đọc |
@@ -88,10 +89,10 @@ Balanced Greedy + Simulated Annealing, theo proposal của dự án.
 
 | Tiêu chí | Trọng số | Cột |
 | --- | --- | --- |
-| Cùng tỉnh | 0,25 | `hometown_province` → mã tỉnh |
+| Cùng tỉnh | 0,25 | `province_code` |
 | Cùng vùng | 0,10 | suy ra từ tỉnh |
-| Cùng trường/khoa | 0,20 | `faculty` |
-| Cùng ngành | 0,30 | `program` |
+| Cùng trường/khoa | 0,20 | `school_code` |
+| Cùng ngành | 0,30 | `program_code` (chương trình chuẩn và tiên tiến là hai ngành khác nhau) |
 | Cùng khóa | 0,15 | `cohort` |
 
 Thiếu dữ liệu ở tiêu chí nào thì bỏ tiêu chí đó khỏi cặp. Trọng số sửa ở `CRITERIA`, tham số SA sửa ở `DEFAULTS`. Cùng dữ liệu, tham số và *Mã lần chạy* luôn cho cùng kết quả.
@@ -124,8 +125,9 @@ Cấu trúc bảng nằm trong `server/db/migrations/`, mỗi file chạy **mộ
 | `004_operations.sql` | Chỉ số điện nước, hóa đơn, yêu cầu sửa chữa |
 | `005_contract_active_bed.sql` | Mỗi giường tối đa một hợp đồng đang hiệu lực |
 | `006_allocation_reference.sql` | Vùng, tỉnh thành, tên tỉnh cũ; ngành học của sinh viên |
+| `007_catalog.sql` | Trường/khoa, ngành, xã phường; liên kết sinh viên với danh mục |
 
-**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `007_....sql`, chạy `npm run db:migrate` và `npm test`.
+**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `008_....sql`, chạy `npm run db:migrate` và `npm test`.
 
 ## 8. Cấu trúc thư mục
 
@@ -137,7 +139,7 @@ app-local/
 │   ├── components/UI.jsx     # Thành phần giao diện dùng chung
 │   └── pages/                # AdminBasics, Applications, Allocation, Operations
 ├── server/
-│   ├── db/migrations/        # 001 → 006
+│   ├── db/migrations/        # 001 → 007
 │   ├── scripts/              # init, seed, backup, status, check
 │   └── src/
 │       ├── index.js          # HTTP server
@@ -155,4 +157,4 @@ app-local/
 
 ## 9. Trạng thái test
 
-`npm test`: 33 test, tất cả đạt.
+`npm test`: 36 test, tất cả đạt.

@@ -12,10 +12,10 @@
  *
  * @typedef {Object} Person  Trường bị thiếu (null, rỗng) thì tiêu chí đó bị bỏ qua.
  * @property {string} student_code
- * @property {string|null} [province_code]  Mã tỉnh sau khi tra bảng provinces
+ * @property {string|null} [province_code]
  * @property {string|null} [region_code]
- * @property {string|null} [faculty]
- * @property {string|null} [program]
+ * @property {string|null} [school_code]
+ * @property {string|null} [program_code]  Chương trình chuẩn và tiên tiến là hai mã khác nhau → khác ngành
  * @property {string|null} [cohort]
  *
  * @typedef {Person & { code: string, gender: 'NAM'|'NU', room_type_code: string }} Application
@@ -38,8 +38,8 @@
 export const CRITERIA = {
   province: { weight: 0.25, field: 'province_code' },
   region: { weight: 0.10, field: 'region_code' },
-  school: { weight: 0.20, field: 'faculty' },
-  program: { weight: 0.30, field: 'program' },
+  school: { weight: 0.20, field: 'school_code' },
+  program: { weight: 0.30, field: 'program_code' },
   cohort: { weight: 0.15, field: 'cohort' }
 };
 const CRITERIA_LIST = Object.entries(CRITERIA);

@@ -24,7 +24,9 @@ const { segments, rooms, summary, validation } = result.trace;
 
 console.log(`Đợt ${roundCode} | hồ sơ ${input.eligible.length} | giường trống ${input.beds.length}`
   + ` | chỉ tiêu còn ${input.remainingQuota} | đang ở sẵn ${input.residents.length}`);
-if (input.unknownProvinces.length) console.log('Không nhận ra tỉnh:', input.unknownProvinces.join(', '));
+for (const [kind, names] of Object.entries(input.unmatched)) {
+  if (names.length) console.log(`Không có trong danh mục ${kind}: ${names.join(', ')}`);
+}
 if (waiting.length) {
   console.log(`\nDanh sách chờ (${waiting.length})`);
   for (const item of waiting) console.log(`  ${item.application.code}: ${item.reason}`);

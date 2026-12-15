@@ -69,6 +69,8 @@ export function getMigrationStatus(db) {
   return db.prepare('SELECT version, applied_at FROM schema_migrations ORDER BY version').all();
 }
 
+const BASE_DEMO_PROGRAMS = [['SV001','IT1'],['SV002','EE1'],['SV003','IT2']];
+
 function seedDemo(db, c) {
   if (!c.demoAdminPassword || !c.demoManagerPassword || !c.demoOperationsPassword || !c.demoStudentPassword) {
     throw new Error('SEED_DEMO=true: can dien du mat khau tai khoan mau trong .env');
@@ -85,6 +87,7 @@ function seedDemo(db, c) {
     student.run('SV001','Nguyễn Minh Anh','sv01@ktx.local','2007-05-04','NAM','Công nghệ thông tin','K70','Hà Nội','THUONG',85,'0900000001');
     student.run('SV002','Trần Thị Lan','sv02@ktx.local','2007-04-03','NU','Điện - Điện tử','K70','Hải Phòng','THUONG',90,'0900000002');
     student.run('SV003','Lê Hoàng Nam','sv03@ktx.local','2006-12-02','NAM','Công nghệ thông tin','K69','Nghệ An','UT2',80,'0900000003');
+    for (const [studentCode, programCode] of BASE_DEMO_PROGRAMS) linkDemoStudent(db,studentCode,programCode);
 
     const account = db.prepare(`INSERT INTO accounts
       (id,email,password_hash,role,student_code,employee_code) VALUES(?,?,?,?,?,?)`);
@@ -158,15 +161,15 @@ const ALG_SEGMENTS = [
   { gender:'NAM', type:'P6', clusters:[   // 14 SV · 2 phòng × 6
     [5,'Công nghệ thông tin','Hà Nội','K70'], [5,'Cơ khí','Nghệ An','K69'], [4,'Điện - Điện tử','Thanh Hóa','K70'] ] },
   { gender:'NU', type:'P6', clusters:[    // 12 SV · 2 phòng × 6
-    [5,'Kinh tế','Hải Phòng','K70'], [4,'Hóa học','Nam Định','K69'], [3,'Công nghệ thông tin','Hà Nội','K70'] ] },
+    [5,'Kinh tế','Hải Phòng','K70'], [4,'Hóa học','Ninh Bình','K69'], [3,'Công nghệ thông tin','Hà Nội','K70'] ] },
   { gender:'NAM', type:'P8', clusters:[   // 16 SV · 2 phòng × 8
     [7,'Công nghệ thông tin','Hà Nội','K70'], [5,'Cơ khí','Hà Nội','K69'], [4,'Điện - Điện tử','Thanh Hóa','K71'] ] },
   { gender:'NU', type:'P8', clusters:[    // 16 SV · 2 phòng × 8
-    [7,'Kinh tế','Hải Phòng','K70'], [5,'Hóa học','Nam Định','K69'], [4,'Công nghệ thông tin','Hải Phòng','K71'] ] },
+    [7,'Kinh tế','Hải Phòng','K70'], [5,'Hóa học','Ninh Bình','K69'], [4,'Công nghệ thông tin','Hải Phòng','K71'] ] },
   { gender:'NAM', type:'P10', clusters:[  // 20 SV · 2 phòng × 10
-    [9,'Cơ khí','Thanh Hóa','K71'], [7,'Hóa học','Nam Định','K70'], [4,'Công nghệ thông tin','Hà Nội','K70'] ] },
+    [9,'Cơ khí','Thanh Hóa','K71'], [7,'Hóa học','Ninh Bình','K70'], [4,'Công nghệ thông tin','Hà Nội','K70'] ] },
   { gender:'NU', type:'P10', clusters:[   // 20 SV · 2 phòng × 10
-    [9,'Công nghệ thông tin','Hà Nội','K70'], [6,'Hóa học','Hà Nội','K69'], [5,'Kinh tế','Thái Bình','K71'] ] }
+    [9,'Công nghệ thông tin','Hà Nội','K70'], [6,'Hóa học','Hà Nội','K69'], [5,'Kinh tế','Hưng Yên','K71'] ] }
 ];
 const ALG_FAMILY = ['Nguyễn','Trần','Lê','Phạm','Hoàng','Vũ','Đặng','Bùi','Đỗ','Ngô','Dương','Lý'];
 const ALG_MIDDLE = { NAM:['Văn','Minh','Đức','Quang','Hữu'], NU:['Thị','Thu','Ngọc','Thanh','Mai'] };
@@ -175,12 +178,10 @@ const ALG_GIVEN = {
   NU:['Anh','Chi','Dung','Hà','Hương','Lan','Linh','Mai','Ngân','Phương','Quỳnh','Trang','Uyên','Yến']
 };
 
+// Mã ngành trong bảng programs.
 const ALG_PROGRAMS = {
-  'Công nghệ thông tin':['Khoa học máy tính','Kỹ thuật máy tính'],
-  'Cơ khí':['Kỹ thuật cơ khí','Kỹ thuật cơ điện tử'],
-  'Điện - Điện tử':['Kỹ thuật điện','Kỹ thuật điều khiển – Tự động hóa'],
-  'Kinh tế':['Quản lý công nghiệp','Quản trị kinh doanh'],
-  'Hóa học':['Kỹ thuật hóa học','Hóa học']
+  'Công nghệ thông tin':['IT1','IT2'], 'Cơ khí':['ME2','ME1'], 'Điện - Điện tử':['EE1','EE2'],
+  'Kinh tế':['EM2','EM3'], 'Hóa học':['CH1','CH2']
 };
 
 export function allocationDemoProfiles() {
@@ -205,12 +206,22 @@ export function allocationDemoProfiles() {
     const n = index + 1;
     const name = `${ALG_FAMILY[(n * 7) % ALG_FAMILY.length]} ${ALG_MIDDLE[person.gender][n % 5]} ${ALG_GIVEN[person.gender][(n * 5) % ALG_GIVEN[person.gender].length]}`;
     return { ...person, code:`ALG${String(n).padStart(3,'0')}`, application:`HS-ALG-${String(n).padStart(2,'0')}`,
-      name, program:ALG_PROGRAMS[person.faculty][n % 2], score: 70 + ((n * 37) % 26) };
+      name, programCode:ALG_PROGRAMS[person.faculty][n % 2], score: 70 + ((n * 37) % 26) };
   });
+}
+
+/** Gán mã danh mục cho sinh viên demo. Bỏ qua người đã có mã, nên không ghi đè dữ liệu đã nhập. */
+function linkDemoStudent(db, studentCode, programCode) {
+  db.prepare(`UPDATE students SET school_code=s.code, faculty=s.name, program_code=p.code, program=p.name
+    FROM programs p JOIN schools s ON s.code=p.school_code
+    WHERE students.code=? AND students.school_code IS NULL AND p.code=?`).run(studentCode,programCode);
+  db.prepare(`UPDATE students SET province_code=v.code FROM provinces v
+    WHERE students.code=? AND students.province_code IS NULL AND v.name=students.hometown_province`).run(studentCode);
 }
 
 export function seedAllocationDemoData(db) {
   inTransaction(db, () => {
+    for (const [studentCode, programCode] of BASE_DEMO_PROGRAMS) linkDemoStudent(db,studentCode,programCode);
     const now = Date.now();
     const profiles = allocationDemoProfiles();
     db.prepare(`INSERT OR IGNORE INTO registration_rounds
@@ -223,13 +234,11 @@ export function seedAllocationDemoData(db) {
     const addApplication = db.prepare(`INSERT OR IGNORE INTO applications
       (code,student_code,round_code,room_type_code,preferred_building,evidence,submitted_at,status)
       VALUES(?,?,'DOT-ALGO-DEMO',?,NULL,NULL,?,'DAT')`);
-    // UPDATE riêng để CSDL đã seed trước migration 006 cũng có ngành; không ghi đè ngành đã nhập.
-    const setProgram = db.prepare('UPDATE students SET program=? WHERE code=? AND program IS NULL');
     profiles.forEach((p, index) => {
       // K71 là tân sinh viên năm 2026: kỳ đầu tiên chưa có điểm rèn luyện.
       addStudent.run(p.code,p.name,`${p.code.toLowerCase()}@demo.local`,p.gender,p.faculty,p.cohort,p.hometown,
         p.cohort === 'K71' ? null : p.score);
-      setProgram.run(p.program,p.code);
+      linkDemoStudent(db,p.code,p.programCode);
       addApplication.run(p.application,p.code,p.roomType,
         new Date(now - 20 * 86400_000 + index * 20 * 60_000).toISOString());
     });

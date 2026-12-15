@@ -8,7 +8,7 @@ import { setup } from './helpers.mjs';
 function application(code, gender, roomType, hometown, faculty, cohort, trainingScore, submittedMinute = 0) {
   return {
     code, student_code:`SV-${code}`, round_code:'R', full_name:code, gender,
-    room_type_code:roomType, province_code:hometown, hometown_province:hometown, faculty, cohort, training_score:trainingScore,
+    room_type_code:roomType, province_code:hometown, hometown_province:hometown, school_code:faculty, cohort, training_score:trainingScore,
     submitted_at:new Date(Date.UTC(2026,10,1,8,submittedMinute)).toISOString()
   };
 }
@@ -73,12 +73,13 @@ test('selection is FIFO within quota and free beds; a shortage in one segment do
 });
 
 test('similarity follows the proposal weights and drops criteria with missing data', () => {
-  const a = { province_code:'40', region_code:'BTB', faculty:'CNTT', program:'KHMT', cohort:'K70' };
+  const a = { province_code:'40', region_code:'BTB', school_code:'ORG07', program_code:'IT1', cohort:'K70' };
   const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-9, `${x} ≠ ${y}`);
   near(similarity(a, a), 1);
   near(similarity(a, { ...a, province_code:'42' }), 0.75);               // khác tỉnh, cùng vùng
-  near(similarity(a, { ...a, program:'KTMT', cohort:'K69' }), 0.55);
-  near(similarity(a, { ...a, program:null, cohort:'K69' }), 0.55 / 0.70); // bỏ ngành khỏi tử và mẫu
+  near(similarity(a, { ...a, program_code:'IT2', cohort:'K69' }), 0.55);
+  near(similarity(a, { ...a, program_code:'IT-E10' }), 0.70);              // chương trình tiên tiến là ngành khác
+  near(similarity(a, { ...a, program_code:null, cohort:'K69' }), 0.55 / 0.70); // bỏ ngành khỏi tử và mẫu
   near(similarity(a, {}), 0);
 });
 
@@ -102,17 +103,17 @@ test('balanced greedy reproduces the hand-worked example of the proposal', () =>
 });
 
 test('current residents attract similar newcomers and are never moved', () => {
-  const person = (code, program) => ({ ...application(code,'NAM','P6','X','CNTT','K70',null), program });
+  const person = (code, program) => ({ ...application(code,'NAM','P6','X','CNTT','K70',null), program_code:program });
   const bedsOf = (code, occupied, free) => Array.from({length:free}, (_, i) =>
     ({ ...bed(`${code}-${i}`,code,'NAM','P6',occupied+i+1), occupied_beds:occupied, capacity:6 }));
   const residents = [
-    { room_code:'A-101', student_code:'R1', program:'KHMT' }, { room_code:'A-102', student_code:'R2', program:'Cơ điện tử' }
+    { room_code:'A-101', student_code:'R1', program_code:'KHMT' }, { room_code:'A-102', student_code:'R2', program_code:'Cơ điện tử' }
   ];
   const { assignments, trace } = runAllocation({
     applications:[person('1','Cơ điện tử'),person('2','KHMT'),person('3','Cơ điện tử'),person('4','KHMT')],
     beds:[...bedsOf('A-101',1,2), ...bedsOf('A-102',1,2)], residents, seed:'S' });
   for (const item of assignments) {
-    assert.equal(item.bed.room_code, item.application.program === 'KHMT' ? 'A-101' : 'A-102');
+    assert.equal(item.bed.room_code, item.application.program_code === 'KHMT' ? 'A-101' : 'A-102');
   }
   assert.equal(trace.rooms[0].occupied_before, 1);
 });
@@ -123,8 +124,8 @@ test('annealing never falls below greedy and reaches the exhaustive optimum on t
   seedAllocationDemoData(env.db);
   const round = env.db.prepare("SELECT * FROM registration_rounds WHERE code='DOT-ALGO-DEMO'").get();
   const input = loadAllocationInput(env.db, round);
-  assert.deepEqual(input.unknownProvinces, []);
-  assert.ok(input.eligible.every(a => a.program && a.region_code));
+  assert.deepEqual(Object.values(input.unmatched).flat(), []);
+  assert.ok(input.eligible.every(a => a.program_code && a.school_code && a.region_code));
   const { selected } = selectApplications(input.eligible, input.beds, input.remainingQuota);
   const students = selected.filter(a => a.gender === 'NU' && a.room_type_code === 'P6');
   const score = list => {
@@ -146,21 +147,21 @@ test('annealing never falls below greedy and reaches the exhaustive optimum on t
 
 test('annealing still improves on greedy when a group has many rooms', () => {
   const applications = Array.from({length:80}, (_, i) => ({
-    ...application(`HS${i}`,'NAM','P8',`T${(i*37)%34}`,`F${(i*17)%12}`,`K${68+(i*7)%4}`,null,i), program:`P${(i*29)%48}` }));
+    ...application(`HS${i}`,'NAM','P8',`T${(i*37)%34}`,`F${(i*17)%12}`,`K${68+(i*7)%4}`,null,i), program_code:`P${(i*29)%48}` }));
   const beds = Array.from({length:80}, (_, i) =>
     ({ ...bed(`A-${i}`,`A-1${String(Math.floor(i/8)).padStart(2,'0')}`,'NAM','P8',i%8+1), capacity:8 }));
   const [segment] = runAllocation({ applications, beds, seed:'S' }).trace.segments;
   assert.ok(segment.best_score > segment.greedy_score + 0.005, `${segment.greedy_score} → ${segment.best_score}`);
 });
 
-test('loader maps old province names and skips students already living in under another round', async t => {
+test('loader resolves old text values to codes and skips students already living in under another round', async t => {
   const env = await setup();
   t.after(env.cleanup);
   seedAllocationDemoData(env.db);
   const { db } = env;
   const manager = db.prepare("SELECT id FROM accounts WHERE role='MANAGER'").get().id;
-  db.prepare("UPDATE students SET hometown_province='tỉnh Hà Nam' WHERE code='ALG002'").run();
-  db.prepare("UPDATE students SET hometown_province='Không rõ' WHERE code='ALG003'").run();
+  db.prepare("UPDATE students SET province_code=NULL, hometown_province='tỉnh Hà Nam', school_code=NULL, faculty='Cơ khí', program_code=NULL, program=NULL WHERE code='ALG002'").run();
+  db.prepare("UPDATE students SET province_code=NULL, hometown_province='Không rõ', school_code=NULL, program_code=NULL, program='khoa học MÁY tính' WHERE code='ALG003'").run();
   db.exec(`INSERT INTO registration_rounds(code,title,semester,academic_year,opens_at,closes_at,quota,allowed_group,status)
       VALUES('R-OLD','Đợt cũ',1,'2025-2026','2025-01-01','2025-01-02',5,'TAT_CA','DA_DONG');
     INSERT INTO applications(code,student_code,round_code,room_type_code,submitted_at,status)
@@ -171,9 +172,10 @@ test('loader maps old province names and skips students already living in under 
   const input = loadAllocationInput(db, db.prepare("SELECT * FROM registration_rounds WHERE code='DOT-ALGO-DEMO'").get());
   const find = code => input.eligible.find(a => a.student_code === code);
   assert.equal(find('ALG001'), undefined);
-  assert.deepEqual([find('ALG002').province_code, find('ALG002').region_code], ['37','DBSH']);
+  assert.deepEqual([find('ALG002').province_code, find('ALG002').region_code, find('ALG002').school_code], ['37','DBSH','ORG06']);
   assert.equal(find('ALG003').province_code, null);
-  assert.deepEqual(input.unknownProvinces, ['Không rõ']);
+  assert.deepEqual([find('ALG003').program_code, find('ALG003').school_code], ['IT1','ORG07'], 'trường suy ra từ ngành');
+  assert.deepEqual(input.unmatched['tỉnh'], ['Không rõ']);
   assert.deepEqual(input.residents.map(r => [r.room_code, r.student_code]), [['B5-102','ALG001']]);
   const session = await env.login('canbo@ktx.local','Canbo@123456');
   const plan = await env.request('POST','/api/allocation-plans/generate',{ round_code:'DOT-ALGO-DEMO', seed:'X' },session);

@@ -6,7 +6,8 @@
 /** Q1 – Hồ sơ Đạt của đợt, chưa từng có hợp đồng, sinh viên chưa ở nội trú theo đợt khác. Thứ tự FIFO. */
 const APPLICATIONS_SQL = `
   SELECT a.code, a.student_code, a.round_code, a.submitted_at, a.room_type_code, a.preferred_building,
-         s.full_name, s.gender, s.priority_group, s.faculty, s.program, s.cohort, s.hometown_province
+         s.full_name, s.gender, s.priority_group, s.faculty, s.program, s.cohort, s.hometown_province,
+         s.school_code, s.program_code, s.province_code
   FROM applications a
   JOIN students s ON s.code = a.student_code
   WHERE a.round_code = ? AND a.status = 'DAT'
@@ -31,7 +32,8 @@ const BEDS_SQL = `
 
 /** Q3 – Người đang ở hoặc chờ nhận phòng, trong những phòng còn giường trống (thành viên cố định). */
 const RESIDENTS_SQL = `
-  SELECT be.room_code, s.code AS student_code, s.faculty, s.program, s.cohort, s.hometown_province
+  SELECT be.room_code, s.code AS student_code, s.faculty, s.program, s.cohort, s.hometown_province,
+         s.school_code, s.program_code, s.province_code
   FROM dorm_contracts c
   JOIN beds be ON be.code = c.bed_code
   JOIN students s ON s.code = c.student_code
@@ -45,31 +47,48 @@ const CONFIRMED_SQL = `
   JOIN applications a ON a.code = c.application_code
   WHERE a.round_code = ? AND c.status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC')`;
 
-/** Q5 – Bảng tra tên tỉnh (mới và cũ) → mã tỉnh, mã vùng. */
+/** Q5 – Danh mục, để lấy vùng và để tra tên → mã cho hồ sơ cũ chưa có mã. */
 const PROVINCES_SQL = `
   SELECT name, code, region_code FROM provinces
   UNION ALL
   SELECT pa.name, p.code, p.region_code FROM province_aliases pa JOIN provinces p ON p.code = pa.province_code`;
+const SCHOOLS_SQL = 'SELECT name, code FROM schools';
+const PROGRAMS_SQL = 'SELECT name, code, school_code FROM programs';
 
-const provinceKey = name => String(name ?? '').normalize('NFC').toLowerCase()
-  .replace(/^\s*(tỉnh|thành phố|tp\.?)\s+/, '').replace(/\s+/g, ' ').trim();
+const nameKey = name => String(name ?? '').normalize('NFC').toLowerCase()
+  .replace(/^\s*(tỉnh|thành phố|tp\.?|trường|khoa|viện)\s+/, '').replace(/\s+/g, ' ').trim();
+
+/** Tra theo mã trước, rồi theo tên. Tên không nhận ra được ghi lại và coi như thiếu dữ liệu. */
+function createLookup(rows) {
+  const byCode = new Map(rows.map(row => [row.code, row]));
+  const byName = new Map(rows.map(row => [nameKey(row.name), row]));
+  const unmatched = new Set();
+  const find = (code, name) => {
+    const row = byCode.get(code) ?? byName.get(nameKey(name));
+    if (!row && name) unmatched.add(name);
+    return row;
+  };
+  return { find, unmatched };
+}
 
 export function loadAllocationInput(db, round) {
-  const provinces = new Map(db.prepare(PROVINCES_SQL).all().map(row => [provinceKey(row.name), row]));
-  const unknownProvinces = new Set();
-  const withProvince = person => {
-    const found = provinces.get(provinceKey(person.hometown_province));
-    if (!found && person.hometown_province) unknownProvinces.add(person.hometown_province);
-    // Không nhận ra tên tỉnh → coi như thiếu dữ liệu, thuật toán bỏ tiêu chí tỉnh và vùng.
-    return { ...person, province_code: found?.code ?? null, region_code: found?.region_code ?? null };
+  const provinces = createLookup(db.prepare(PROVINCES_SQL).all());
+  const schools = createLookup(db.prepare(SCHOOLS_SQL).all());
+  const programs = createLookup(db.prepare(PROGRAMS_SQL).all());
+  const withCodes = person => {
+    const province = provinces.find(person.province_code, person.hometown_province);
+    const program = programs.find(person.program_code, person.program);
+    const school = program?.school_code ?? schools.find(person.school_code, person.faculty)?.code;
+    return { ...person, province_code: province?.code ?? null, region_code: province?.region_code ?? null,
+      program_code: program?.code ?? null, school_code: school ?? null };
   };
   const confirmed = db.prepare(CONFIRMED_SQL).get(round.code).n;
   return {
-    eligible: db.prepare(APPLICATIONS_SQL).all(round.code).map(withProvince),
+    eligible: db.prepare(APPLICATIONS_SQL).all(round.code).map(withCodes),
     beds: db.prepare(BEDS_SQL).all(),
-    residents: db.prepare(RESIDENTS_SQL).all().map(withProvince),
+    residents: db.prepare(RESIDENTS_SQL).all().map(withCodes),
     confirmed,
     remainingQuota: Math.max(0, round.quota - confirmed),
-    unknownProvinces: [...unknownProvinces]
+    unmatched: { 'tỉnh': [...provinces.unmatched], 'trường/khoa': [...schools.unmatched], 'ngành': [...programs.unmatched] }
   };
 }

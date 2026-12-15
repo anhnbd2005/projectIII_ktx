@@ -212,17 +212,36 @@ function normalizeRoom(db, data) {
   if (room.floor > building.floors) bad('Số tầng phòng vượt số tầng của tòa');
   return room;
 }
-function normalizeStudent(data, existing = null) {
+/** Đọc một dòng danh mục; value trống thì trả null (hoặc báo lỗi nếu bắt buộc). */
+function catalogEntry(db, table, value, field, required = false) {
+  const key = text(value, field, {max:30, required});
+  if (!key) return null;
+  // table là hằng số nội bộ, không phải dữ liệu người dùng nhập.
+  const row = db.prepare(`SELECT * FROM ${table} WHERE code=?`).get(key);
+  if (!row) bad(`${field} không có trong danh mục`);
+  return row;
+}
+function normalizeStudent(db, data, existing = null) {
+  const school = catalogEntry(db,'schools',data.school_code,'Trường/Khoa',true);
+  const program = catalogEntry(db,'programs',data.program_code,'Ngành học');
+  if (program && program.school_code !== school.code) bad('Ngành học không thuộc trường/khoa đã chọn');
+  const province = catalogEntry(db,'provinces',data.province_code,'Tỉnh/thành quê quán',true);
+  const commune = catalogEntry(db,'communes',data.commune_code,'Xã/phường');
+  if (commune && commune.province_code !== province.code) bad('Xã/phường không thuộc tỉnh/thành đã chọn');
   const student = {
     code: code(data.code ?? existing?.code, 'Mã sinh viên'),
     full_name: text(data.full_name, 'Họ tên'),
     email: emailValue(data.email),
     birth_date: dateValue(data.birth_date, 'Ngày sinh'),
     gender: choice(data.gender,['NAM','NU'],'Giới tính'),
-    faculty: text(data.faculty,'Khoa/Viện'),
-    program: text(data.program,'Ngành học',{required:false}),
+    school_code: school.code,
+    faculty: school.name,
+    program_code: program?.code ?? null,
+    program: program?.name ?? null,
     cohort: text(data.cohort,'Khóa học',{max:20}),
-    hometown_province: text(data.hometown_province,'Tỉnh quê quán'),
+    province_code: province.code,
+    hometown_province: province.name,
+    commune_code: commune?.code ?? null,
     priority_group: choice(data.priority_group ?? 'THUONG',['THUONG','UT1','UT2','UT3'],'Nhóm ưu tiên'),
     training_score: data.training_score === '' || data.training_score == null ? null : intValue(data.training_score,'Điểm rèn luyện',0,100),
     phone: text(data.phone,'Số điện thoại',{max:20,required:false})
@@ -482,7 +501,17 @@ export async function handleAPI(db, config, req, res) {
     }
     if (method === 'GET' && path === '/api/students') {
       mustBeManager(user);
-      return send(res,200,{items:db.prepare('SELECT * FROM students ORDER BY code').all()});
+      return send(res,200,{items:db.prepare(`SELECT s.*, c.name AS commune_name FROM students s
+        LEFT JOIN communes c ON c.code=s.commune_code ORDER BY s.code`).all()});
+    }
+    const catalogMatch = path.match(/^\/api\/catalog\/(schools|programs|provinces|communes)$/);
+    if (method === 'GET' && catalogMatch) {
+      mustBeManager(user);
+      if (catalogMatch[1] !== 'communes') {
+        return send(res,200,{items:db.prepare(`SELECT * FROM ${catalogMatch[1]} ORDER BY name`).all()});
+      }
+      const province = code(parsed.searchParams.get('province'),'Mã tỉnh');
+      return send(res,200,{items:db.prepare('SELECT code,name FROM communes WHERE province_code=? ORDER BY name').all(province)});
     }
     if (method === 'GET' && path === '/api/applications') {
       if (user.role !== 'STUDENT' && !managers.has(user.role)) bad('Không có quyền truy cập hồ sơ',403);
@@ -752,15 +781,17 @@ export async function handleAPI(db, config, req, res) {
     if (method === 'POST' && path === '/api/students') {
       mustBeManager(user);
       const input = await bodyJSON(req);
-      const row = normalizeStudent(input);
+      const row = normalizeStudent(db,input);
       const password = text(input.initial_password,'Mật khẩu ban đầu',{max:200});
       if (password.length<10) bad('Mật khẩu phải có ít nhất 10 ký tự');
       inTransaction(db, () => {
         db.prepare(`INSERT INTO students
-          (code,full_name,email,birth_date,gender,faculty,cohort,hometown_province,priority_group,training_score,phone,program)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+          (code,full_name,email,birth_date,gender,faculty,cohort,hometown_province,priority_group,training_score,phone,program,
+           school_code,program_code,province_code,commune_code)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
           .run(row.code,row.full_name,row.email,row.birth_date,row.gender,row.faculty,row.cohort,
-            row.hometown_province,row.priority_group,row.training_score,row.phone,row.program);
+            row.hometown_province,row.priority_group,row.training_score,row.phone,row.program,
+            row.school_code,row.program_code,row.province_code,row.commune_code);
         db.prepare(`INSERT INTO accounts(id,email,password_hash,role,student_code)
           VALUES (?,?,?,'STUDENT',?)`).run(randomUUID(),row.email,hashPassword(password),row.code);
         audit(db,user,'CREATE_STUDENT','students',row.code);
@@ -771,12 +802,14 @@ export async function handleAPI(db, config, req, res) {
     if (method === 'PUT' && match) {
       mustBeManager(user);
       const old = exists(db,'students',match[1]);
-      const row = normalizeStudent({...old,...await bodyJSON(req),code:old.code},old);
+      const row = normalizeStudent(db,{...old,...await bodyJSON(req),code:old.code},old);
       inTransaction(db,()=>{
         db.prepare(`UPDATE students SET full_name=?,email=?,birth_date=?,gender=?,faculty=?,cohort=?,
-          hometown_province=?,priority_group=?,training_score=?,phone=?,program=? WHERE code=?`)
+          hometown_province=?,priority_group=?,training_score=?,phone=?,program=?,
+          school_code=?,program_code=?,province_code=?,commune_code=? WHERE code=?`)
           .run(row.full_name,row.email,row.birth_date,row.gender,row.faculty,row.cohort,row.hometown_province,
-            row.priority_group,row.training_score,row.phone,row.program,row.code);
+            row.priority_group,row.training_score,row.phone,row.program,
+            row.school_code,row.program_code,row.province_code,row.commune_code,row.code);
         db.prepare('UPDATE accounts SET email=? WHERE student_code=?').run(row.email,row.code);
         audit(db,user,'UPDATE_STUDENT','students',row.code);
       });
