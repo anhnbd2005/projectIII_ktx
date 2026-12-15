@@ -6,7 +6,7 @@ import { ActionForm, Button, Empty, ErrorBanner, Field, FilterInput, Hint, Loadi
 const buildingDefault = {code:'',name:'',gender_policy:'NAM',floors:5,status:'HOAT_DONG'};
 const typeDefault = {code:'',name:'',capacity:4,monthly_fee:0,electricity_allowance:0,water_allowance:0};
 const roomDefault = {code:'',building_code:'',room_type_code:'',floor:1,status:'BINH_THUONG'};
-const studentDefault = {code:'',full_name:'',email:'',birth_date:'',gender:'NAM',faculty:'',cohort:'',hometown_province:'',priority_group:'THUONG',training_score:'',phone:'',initial_password:''};
+const studentDefault = {code:'',full_name:'',email:'',birth_date:'',gender:'NAM',faculty:'',program:'',cohort:'',hometown_province:'',priority_group:'THUONG',training_score:'',phone:'',initial_password:''};
 const roundDefault = {code:'',title:'',semester:1,academic_year:'2026-2027',opens_at:dateInputNow(),closes_at:dateInputNow(14),quota:100,allowed_group:'TAT_CA',status:'SAP_MO'};
 const options = items=>items.map(x=><option value={x} key={x}>{label(x)}</option>);
 
@@ -167,6 +167,7 @@ export function StudentsPage({notify}) {
         <Field label="Giới tính" required><select value={form.gender} onChange={e=>setForm({...form,gender:e.target.value})}>{options(['NAM','NU'])}</select></Field>
         <Field label="Ngày sinh"><input type="date" value={form.birth_date||''} onChange={e=>setForm({...form,birth_date:e.target.value})}/></Field>
         <Field label="Khoa / Viện" required><input required value={form.faculty} onChange={e=>setForm({...form,faculty:e.target.value})}/></Field>
+        <Field label="Ngành học (nếu có)"><input value={form.program||''} onChange={e=>setForm({...form,program:e.target.value})}/></Field>
         <Field label="Khóa" required><input required placeholder="K70" value={form.cohort} onChange={e=>setForm({...form,cohort:e.target.value})}/></Field>
         <Field label="Quê quán (tỉnh/thành)" required><input required value={form.hometown_province} onChange={e=>setForm({...form,hometown_province:e.target.value})}/></Field>
         <Field label="Nhóm đối tượng" required><select value={form.priority_group} onChange={e=>setForm({...form,priority_group:e.target.value})}>{options(['THUONG','UT1','UT2','UT3'])}</select></Field>

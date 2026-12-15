@@ -2,8 +2,6 @@
 
 Ứng dụng web quản lý ký túc xá (Project III), gồm ba cổng: sinh viên, cán bộ quản lý, vận hành – kế toán. Các chức năng đăng nhập theo vai trò, quản lý cơ sở vật chất, sinh viên, đợt đăng ký, xét duyệt hồ sơ, vận hành – kế toán và nhật ký thao tác đã hoạt động.
 
-> **Trạng thái:** thuật toán phân phòng đang được phát triển — hiện chỉ có khung hàm và giao diện (xem [mục 5](#5-thuật-toán-phân-phòng-đang-phát-triển)).
-
 ## 1. Yêu cầu
 
 - Node.js **22.16.0 trở lên** (`node -v`). Module `node:sqlite` có thể in `ExperimentalWarning` — không phải lỗi.
@@ -69,26 +67,36 @@ Dữ liệu mẫu (tên, quê quán… đều là giả lập) còn có đợt *
 ### Vận hành – kế toán
 - Ghi chỉ số điện nước theo phòng và kỳ → lập hóa đơn (tiền phòng + điện, nước vượt định mức) cho sinh viên đang ở; đối soát thanh toán; tiếp nhận và xử lý yêu cầu sửa chữa.
 
-## 5. Thuật toán phân phòng (đang phát triển)
+## 5. Thuật toán phân phòng
 
-Quy tắc chọn hồ sơ và cách xếp phòng **chưa được triển khai**. File **`server/src/allocation-engine.js`** hiện chỉ có khung hàm, ghi chú đầy đủ dữ liệu vào/ra.
+Balanced Greedy + Simulated Annealing, theo proposal của dự án.
 
-**Phần đã có trong `server/src/api.js`:**
-- **Dữ liệu đầu vào** do hàm `allocationInput` chuẩn bị: hồ sơ Đạt chưa từng có hợp đồng, giường trống hợp lệ, chỉ tiêu còn lại. Thứ tự sắp và các trường hiện có chỉ là mặc định — cần dữ liệu hoặc thứ tự khác thì sửa hàm này.
-- **Lưu và xác nhận phương án:** phương án được lưu ở trạng thái *Dự kiến* (chưa giữ giường). Khi xác nhận, API kiểm tra lại toàn bộ trong một giao dịch, giữ giường, tạo hợp đồng *Chờ nhận phòng*, hủy các bản dự kiến khác của đợt; lỗi ở bất kỳ bước nào thì hoàn tác. Thuật toán chỉ cần trả về kết quả, không cần ghi CSDL.
+| File | Vai trò |
+| --- | --- |
+| `server/db/migrations/006_allocation_reference.sql` | Bảng vùng, 34 tỉnh thành, tên tỉnh cũ; cột `students.program` (ngành) |
+| `server/src/allocation-data.js` | Toàn bộ câu SELECT đầu vào, tra tên tỉnh → mã tỉnh, mã vùng |
+| `server/src/allocation-engine.js` | Thuật toán, hàm thuần, không đụng CSDL |
+| `server/src/api.js` | Lưu phương án *Dự kiến*, xác nhận trong một giao dịch |
+| `scripts/try-allocation.mjs` | Chạy thử trên CSDL thật, chỉ đọc |
 
-**Các hàm cần triển khai:**
+1. **Chọn hồ sơ:** theo thứ tự nộp, trong giới hạn chỉ tiêu và số giường; phần còn lại vào danh sách chờ.
+2. **Tách nhóm** theo giới tính × loại phòng.
+3. **Phương án đầu:** lấp phòng đã có người trước (ít giường trống nhất trước), mở ít phòng mới nhất và chia đều, rồi chọn người bằng Balanced Greedy.
+4. **Đánh giá:** `F = SimScore − λ1·Var(tỉ lệ lấp đầy)`. SimScore là trung bình điểm các phòng, tính cả người đang ở sẵn.
+5. **Tối ưu:** SA hoán đổi hai sinh viên khác phòng; chạy `starts` lần, giữ lần tốt nhất. Nhiệt độ chia cho số phòng của nhóm.
+6. **Kiểm tra** ràng buộc cứng, phân giường, thống kê.
 
-| Hàm | Được gọi ở | Việc cần làm |
+| Tiêu chí | Trọng số | Cột |
 | --- | --- | --- |
-| `selectApplications(applications, beds, quota)` | `GET /api/fifo/:round` (xem trước) và bước đầu của tạo phương án | Chọn hồ sơ đưa vào xếp phòng; phần còn lại vào danh sách chờ kèm lý do |
-| `runAllocation({ applications, beds, seed, config })` | `POST /api/allocation-plans/generate` | Xếp hồ sơ đã chọn vào giường, trả về điểm và thông tin quá trình để hiển thị |
-| `verifyHardConstraints(assignments)` | Đã có sẵn | Kiểm tra đúng giới tính tòa, đúng loại phòng, giường trống, không trùng — nên gọi với kết quả trước khi trả về |
+| Cùng tỉnh | 0,25 | `hometown_province` → mã tỉnh |
+| Cùng vùng | 0,10 | suy ra từ tỉnh |
+| Cùng trường/khoa | 0,20 | `faculty` |
+| Cùng ngành | 0,30 | `program` |
+| Cùng khóa | 0,15 | `cohort` |
 
-- Giữ đúng tên hàm và cấu trúc dữ liệu trả về thì API và giao diện không cần sửa. Nếu đổi cấu trúc `trace`, sửa phần hiển thị trong `src/pages/Allocation.jsx`.
-- Tham số `config.starts`, `config.iterations` lấy từ màn hình Phân phòng; ý nghĩa do người triển khai quy định (có thể bỏ qua).
-- Xem kết quả: đăng nhập `canbo@ktx.local` → **Phân phòng** → chọn đợt `DOT-ALGO-DEMO` → *Tạo phương án dự kiến*. Danh sách chọn/chờ xem ở **Xét duyệt hồ sơ**.
-- Trong `tests/allocation.test.mjs` có 3 test đánh dấu `todo` (ràng buộc cứng, tái lập theo seed, tạo – xác nhận phương án). Khi triển khai xong, bỏ `todo` và bổ sung test cho các quy tắc mới.
+Thiếu dữ liệu ở tiêu chí nào thì bỏ tiêu chí đó khỏi cặp. Trọng số sửa ở `CRITERIA`, tham số SA sửa ở `DEFAULTS`. Cùng dữ liệu, tham số và *Mã lần chạy* luôn cho cùng kết quả.
+
+Chạy thử: `node scripts/try-allocation.mjs [MA_DOT] [SEED] [STARTS] [ITERATIONS]`, hoặc đăng nhập `canbo@ktx.local` → **Phân phòng** → đợt `DOT-ALGO-DEMO`.
 
 ## 6. Các lệnh
 
@@ -115,8 +123,9 @@ Cấu trúc bảng nằm trong `server/db/migrations/`, mỗi file chạy **mộ
 | `003_allocation_plans.sql` | Phương án phân phòng, chi tiết phương án, hợp đồng lưu trú |
 | `004_operations.sql` | Chỉ số điện nước, hóa đơn, yêu cầu sửa chữa |
 | `005_contract_active_bed.sql` | Mỗi giường tối đa một hợp đồng đang hiệu lực |
+| `006_allocation_reference.sql` | Vùng, tỉnh thành, tên tỉnh cũ; ngành học của sinh viên |
 
-**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `006_....sql`, chạy `npm run db:migrate` và `npm test`.
+**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `007_....sql`, chạy `npm run db:migrate` và `npm test`.
 
 ## 8. Cấu trúc thư mục
 
@@ -128,21 +137,22 @@ app-local/
 │   ├── components/UI.jsx     # Thành phần giao diện dùng chung
 │   └── pages/                # AdminBasics, Applications, Allocation, Operations
 ├── server/
-│   ├── db/migrations/        # 001 → 005
+│   ├── db/migrations/        # 001 → 006
 │   ├── scripts/              # init, seed, backup, status, check
 │   └── src/
 │       ├── index.js          # HTTP server
 │       ├── api.js            # Toàn bộ REST API, phân quyền, kiểm tra dữ liệu
-│       ├── allocation-engine.js  # THUẬT TOÁN PHÂN PHÒNG — cần triển khai
+│       ├── allocation-data.js    # SELECT dữ liệu cho phân phòng
+│       ├── allocation-engine.js  # Thuật toán phân phòng
 │       ├── auth.js           # Băm mật khẩu, phiên đăng nhập
 │       ├── config.js         # Đọc .env
 │       └── db.js             # Kết nối SQLite, migration, dữ liệu mẫu
 ├── tests/                    # node --test, mỗi test dùng CSDL tạm riêng
-├── scripts/dev.mjs           # Chạy song song API + Vite
+├── scripts/                  # dev.mjs (API + Vite), try-allocation.mjs (chạy thử phân phòng)
 ├── .github/workflows/ci.yml  # CI: kiểm tra cú pháp, test, build
 └── .env.example              # Chép thành .env
 ```
 
 ## 9. Trạng thái test
 
-`npm test`: 25 test — **22 đạt**, **3 `todo`** chờ thuật toán phân phòng.
+`npm test`: 33 test, tất cả đạt.

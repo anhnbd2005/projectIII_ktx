@@ -175,6 +175,14 @@ const ALG_GIVEN = {
   NU:['Anh','Chi','Dung','Hà','Hương','Lan','Linh','Mai','Ngân','Phương','Quỳnh','Trang','Uyên','Yến']
 };
 
+const ALG_PROGRAMS = {
+  'Công nghệ thông tin':['Khoa học máy tính','Kỹ thuật máy tính'],
+  'Cơ khí':['Kỹ thuật cơ khí','Kỹ thuật cơ điện tử'],
+  'Điện - Điện tử':['Kỹ thuật điện','Kỹ thuật điều khiển – Tự động hóa'],
+  'Kinh tế':['Quản lý công nghiệp','Quản trị kinh doanh'],
+  'Hóa học':['Kỹ thuật hóa học','Hóa học']
+};
+
 export function allocationDemoProfiles() {
   const people = [];
   for (const segment of ALG_SEGMENTS) {
@@ -197,7 +205,7 @@ export function allocationDemoProfiles() {
     const n = index + 1;
     const name = `${ALG_FAMILY[(n * 7) % ALG_FAMILY.length]} ${ALG_MIDDLE[person.gender][n % 5]} ${ALG_GIVEN[person.gender][(n * 5) % ALG_GIVEN[person.gender].length]}`;
     return { ...person, code:`ALG${String(n).padStart(3,'0')}`, application:`HS-ALG-${String(n).padStart(2,'0')}`,
-      name, score: 70 + ((n * 37) % 26) };
+      name, program:ALG_PROGRAMS[person.faculty][n % 2], score: 70 + ((n * 37) % 26) };
   });
 }
 
@@ -215,10 +223,13 @@ export function seedAllocationDemoData(db) {
     const addApplication = db.prepare(`INSERT OR IGNORE INTO applications
       (code,student_code,round_code,room_type_code,preferred_building,evidence,submitted_at,status)
       VALUES(?,?,'DOT-ALGO-DEMO',?,NULL,NULL,?,'DAT')`);
+    // UPDATE riêng để CSDL đã seed trước migration 006 cũng có ngành; không ghi đè ngành đã nhập.
+    const setProgram = db.prepare('UPDATE students SET program=? WHERE code=? AND program IS NULL');
     profiles.forEach((p, index) => {
       // K71 là tân sinh viên năm 2026: kỳ đầu tiên chưa có điểm rèn luyện.
       addStudent.run(p.code,p.name,`${p.code.toLowerCase()}@demo.local`,p.gender,p.faculty,p.cohort,p.hometown,
         p.cohort === 'K71' ? null : p.score);
+      setProgram.run(p.program,p.code);
       addApplication.run(p.application,p.code,p.roomType,
         new Date(now - 20 * 86400_000 + index * 20 * 60_000).toISOString());
     });

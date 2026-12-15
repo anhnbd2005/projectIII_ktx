@@ -5,6 +5,8 @@ import { useResources } from '../hooks.js';
 
 const score = value => Number(value || 0).toLocaleString('vi-VN', {maximumFractionDigits: 4});
 
+const percent = value => value==null ? '—' : `${Math.round(value*100)}%`;
+
 export function AllocationPage({notify}) {
   const {data,loading,error} = useResources(['/api/rounds']);
   const rounds = (data['/api/rounds'] || []).filter(round => round.status === 'DA_DONG');
@@ -71,8 +73,8 @@ export function AllocationPage({notify}) {
       <div className="form-grid">
         <Field label="Đợt đã đóng" required><select value={roundCode} onChange={e=>setRoundCode(e.target.value)} disabled={busy}><option value="">Chọn đợt</option>{rounds.map(round=><option key={round.code} value={round.code}>{round.title} · {round.code}</option>)}</select></Field>
         <Field label="Mã lần chạy" hint="Dùng để tái lập và đối chiếu kết quả."><input value={seed} onChange={e=>setSeed(e.target.value)} maxLength={80}/></Field>
-        <Field label="Tham số starts" hint="Truyền vào runAllocation qua config.starts."><input type="number" min="1" max="30" value={starts} onChange={e=>setStarts(e.target.value)}/></Field>
-        <Field label="Tham số iterations" hint="Truyền vào runAllocation qua config.iterations."><input type="number" min="10" max="5000" value={iterations} onChange={e=>setIterations(e.target.value)}/></Field>
+        <Field label="Số lần chạy SA" hint="Giữ lần có điểm cao nhất."><input type="number" min="1" max="30" value={starts} onChange={e=>setStarts(e.target.value)}/></Field>
+        <Field label="Số phép thử mỗi phòng" hint="Số lần thử hoán đổi trên mỗi phòng, trong một lần chạy."><input type="number" min="10" max="5000" value={iterations} onChange={e=>setIterations(e.target.value)}/></Field>
       </div>
       <div className="form-actions"><Button onClick={generate} disabled={busy||!roundCode}>{busy?'Đang lập phương án…':'Tạo phương án dự kiến'}</Button></div>
       <ErrorBanner message={error||pageError}/>
@@ -95,8 +97,12 @@ export function AllocationPage({notify}) {
         <div className="segment-grid">{trace?.segments?.map(segment=><div className="segment-card" key={segment.key}><strong>{segment.key.replace('::',' · ')}</strong><span>{segment.students} sinh viên · {segment.beds} giường</span>{segment.note?<small>Điểm: {score(segment.best_score)} · {segment.note}</small>:segment.best_score!==undefined?<small>Điểm tốt nhất: {score(segment.best_score)} · {segment.starts.length} phương án thử</small>:<small>{segment.result}</small>}{!segment.note&&!!segment.starts?.length&&<details><summary>Xem chi tiết tối ưu</summary><div className="start-list">{segment.starts.map(item=><span key={item.start}>Lần {item.start}: {item.initial_score!==undefined?<>{score(item.initial_score)} → </>:null}<b>{score(item.score)}</b>{item.attempted_moves!==undefined?` · chấp nhận ${item.accepted_moves}/${item.attempted_moves} điều chỉnh`:''}</span>)}</div></details>}</div>)}</div>
       </Panel>
 
-      <Panel title="4. Chi tiết bố trí" subtitle="Danh sách theo thứ tự nộp hồ sơ.">
-        <Table headers={['FIFO','Sinh viên','Đặc điểm tương thích','Phòng / giường','Điểm cá nhân','Kết quả']} empty={!plan.details.length}>{plan.details.map((item,index)=><tr key={item.id}><td><strong>{index+1}</strong><small className="subcell">{dateTime(item.submitted_at)}</small></td><td><strong>{item.full_name}</strong><small className="subcell">{item.student_code} · {label(item.gender)}</small></td><td>{item.faculty}<small className="subcell">{item.cohort} · {item.hometown_province} · {item.training_score==null?'Chưa có ĐRL':`ĐRL ${item.training_score}`}</small></td><td>{item.bed_code?<><strong>{item.room_code}</strong><small className="subcell">{item.building_name} · {item.bed_code}</small></>:<span className="muted">Chưa có chỗ</span>}</td><td>{item.compatibility_score==null?'—':score(item.compatibility_score)}</td><td><Tag value={item.status}/>{item.unassigned_reason&&<small className="subcell">{item.unassigned_reason}</small>}</td></tr>)}</Table>
+      {!!trace?.rooms?.length&&<Panel title="4. Sử dụng phòng và mức tương đồng" subtitle="Tính cả người đang ở sẵn trong phòng.">
+        <Table headers={['Phòng','Số người','Lấp đầy','Tỉnh','Vùng','Trường/khoa','Ngành','Khóa','Điểm phòng']}>{trace.rooms.map(room=><tr key={room.room_code}><td><strong>{room.room_code}</strong><small className="subcell">{room.room_type_code}</small></td><td>{room.occupied_before+room.assigned_students}/{room.capacity}</td>{['occupancy_rate','province_similarity','region_similarity','school_similarity','program_similarity','cohort_similarity'].map(key=><td key={key}>{percent(room[key])}</td>)}<td>{room.room_similarity_score==null?'—':score(room.room_similarity_score)}</td></tr>)}</Table>
+      </Panel>}
+
+      <Panel title="5. Chi tiết bố trí" subtitle="Danh sách theo thứ tự nộp hồ sơ.">
+        <Table headers={['FIFO','Sinh viên','Đặc điểm tương thích','Phòng / giường','Điểm cá nhân','Kết quả']} empty={!plan.details.length}>{plan.details.map((item,index)=><tr key={item.id}><td><strong>{index+1}</strong><small className="subcell">{dateTime(item.submitted_at)}</small></td><td><strong>{item.full_name}</strong><small className="subcell">{item.student_code} · {label(item.gender)}</small></td><td>{item.faculty}<small className="subcell">{item.program?`${item.program} · `:''}{item.cohort} · {item.hometown_province}</small></td><td>{item.bed_code?<><strong>{item.room_code}</strong><small className="subcell">{item.building_name} · {item.bed_code}</small></>:<span className="muted">Chưa có chỗ</span>}</td><td>{item.compatibility_score==null?'—':score(item.compatibility_score)}</td><td><Tag value={item.status}/>{item.unassigned_reason&&<small className="subcell">{item.unassigned_reason}</small>}</td></tr>)}</Table>
       </Panel>
     </>}
   </Section>;

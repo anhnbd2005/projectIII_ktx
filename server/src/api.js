@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createSession, expireSession, sessionCookie, clearSessionCookie, sessionUser, verifyPassword, hashPassword } from './auth.js';
 import { inTransaction } from './db.js';
+import { loadAllocationInput } from './allocation-data.js';
 import { runAllocation, selectApplications } from './allocation-engine.js';
 
 class ApiError extends Error {
@@ -159,7 +160,7 @@ function allocationPlan(db, planCode) {
     WHERE p.code=?`).get(planCode);
   if (!plan) bad('Không tìm thấy phương án phân phòng', 404);
   const details = db.prepare(`SELECT d.*, a.student_code, a.submitted_at, a.room_type_code,
-    s.full_name, s.gender, s.faculty, s.cohort, s.hometown_province, s.training_score,
+    s.full_name, s.gender, s.faculty, s.program, s.cohort, s.hometown_province, s.training_score,
     r.building_code, b.name AS building_name
     FROM allocation_details d
     JOIN applications a ON a.code=d.application_code
@@ -176,28 +177,8 @@ function allocationPlan(db, planCode) {
 }
 
 function allocationInput(db, round) {
-  const confirmed = db.prepare(`SELECT COUNT(*) AS n FROM dorm_contracts c
-    JOIN applications a ON a.code=c.application_code
-    WHERE a.round_code=? AND c.status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC')`).get(round.code).n;
-  const eligible = db.prepare(`SELECT a.code, a.student_code, a.round_code, a.submitted_at,
-      a.room_type_code, a.preferred_building, s.full_name, s.gender, s.faculty, s.cohort,
-      s.hometown_province, s.training_score
-    FROM applications a JOIN students s ON s.code=a.student_code
-    WHERE a.round_code=? AND a.status='DAT'
-      -- Hồ sơ đã từng có hợp đồng (kể cả đã hủy vì không nhận phòng) không quay lại hàng đợi.
-      AND NOT EXISTS (SELECT 1 FROM dorm_contracts c WHERE c.application_code=a.code)
-    ORDER BY a.submitted_at ASC, a.code ASC`).all(round.code);
-  const remainingQuota = Math.max(0, round.quota - confirmed);
-  const beds = db.prepare(`SELECT be.code, be.room_code, be.bed_number, be.status,
-      r.room_type_code, r.floor, r.building_code, b.gender_policy,
-      (SELECT COUNT(*) FROM beds occupied WHERE occupied.room_code=r.code
-        AND occupied.status IN ('GIU_CHO','DANG_O')) AS occupied_beds
-    FROM beds be JOIN rooms r ON r.code=be.room_code
-    JOIN buildings b ON b.code=r.building_code
-    WHERE be.status='TRONG' AND r.status='BINH_THUONG' AND b.status='HOAT_DONG'
-    ORDER BY r.code, be.bed_number`).all();
-  const { selected, waiting } = selectApplications(eligible, beds, remainingQuota);
-  return { eligible, selected, waiting, beds, remainingQuota, confirmed };
+  const input = loadAllocationInput(db, round);
+  return { ...input, ...selectApplications(input.eligible, input.beds, input.remainingQuota) };
 }
 function normalizeBuilding(data) {
   return {
@@ -239,6 +220,7 @@ function normalizeStudent(data, existing = null) {
     birth_date: dateValue(data.birth_date, 'Ngày sinh'),
     gender: choice(data.gender,['NAM','NU'],'Giới tính'),
     faculty: text(data.faculty,'Khoa/Viện'),
+    program: text(data.program,'Ngành học',{required:false}),
     cohort: text(data.cohort,'Khóa học',{max:20}),
     hometown_province: text(data.hometown_province,'Tỉnh quê quán'),
     priority_group: choice(data.priority_group ?? 'THUONG',['THUONG','UT1','UT2','UT3'],'Nhóm ưu tiên'),
@@ -554,6 +536,7 @@ export async function handleAPI(db, config, req, res) {
       const result = runAllocation({
         applications: source.selected,
         beds: source.beds,
+        residents: source.residents,
         seed,
         config: {starts,iterations}
       });
@@ -774,10 +757,10 @@ export async function handleAPI(db, config, req, res) {
       if (password.length<10) bad('Mật khẩu phải có ít nhất 10 ký tự');
       inTransaction(db, () => {
         db.prepare(`INSERT INTO students
-          (code,full_name,email,birth_date,gender,faculty,cohort,hometown_province,priority_group,training_score,phone)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+          (code,full_name,email,birth_date,gender,faculty,cohort,hometown_province,priority_group,training_score,phone,program)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
           .run(row.code,row.full_name,row.email,row.birth_date,row.gender,row.faculty,row.cohort,
-            row.hometown_province,row.priority_group,row.training_score,row.phone);
+            row.hometown_province,row.priority_group,row.training_score,row.phone,row.program);
         db.prepare(`INSERT INTO accounts(id,email,password_hash,role,student_code)
           VALUES (?,?,?,'STUDENT',?)`).run(randomUUID(),row.email,hashPassword(password),row.code);
         audit(db,user,'CREATE_STUDENT','students',row.code);
@@ -791,9 +774,9 @@ export async function handleAPI(db, config, req, res) {
       const row = normalizeStudent({...old,...await bodyJSON(req),code:old.code},old);
       inTransaction(db,()=>{
         db.prepare(`UPDATE students SET full_name=?,email=?,birth_date=?,gender=?,faculty=?,cohort=?,
-          hometown_province=?,priority_group=?,training_score=?,phone=? WHERE code=?`)
+          hometown_province=?,priority_group=?,training_score=?,phone=?,program=? WHERE code=?`)
           .run(row.full_name,row.email,row.birth_date,row.gender,row.faculty,row.cohort,row.hometown_province,
-            row.priority_group,row.training_score,row.phone,row.code);
+            row.priority_group,row.training_score,row.phone,row.program,row.code);
         db.prepare('UPDATE accounts SET email=? WHERE student_code=?').run(row.email,row.code);
         audit(db,user,'UPDATE_STUDENT','students',row.code);
       });
