@@ -47,10 +47,10 @@ function reasonsAgainst(application, roomBeds, roommates) {
  * @param {{ application_code: string, bed_code: string }[]} details  Phương án hiện tại
  * @param {{ application_code: string, room_code?: string, swap_with?: string }} move
  *   room_code: chuyển vào giường trống số nhỏ nhất của phòng; swap_with: đổi giường với hồ sơ này
- * @param {number} [lambda1]
+ * @param {{ lambda1?: number, weights?: Object }} [config]  Tham số đã lưu của phương án
  * @returns {{ changes: { application: Object, from: Object, to: Object }[], borrowed: Object[] } & ReturnType<evaluatePlan>}
  */
-export function moveStudent(input, details, move, lambda1) {
+export function moveStudent(input, details, move, { lambda1, weights } = {}) {
   const before = currentAssignments(details, input);
   const bedsOf = code => input.beds.filter(bed => bed.room_code === code);
   const find = code => {
@@ -95,7 +95,7 @@ export function moveStudent(input, details, move, lambda1) {
     }
   }
   return {
-    ...evaluatePlan({ assignments: after, beds: input.beds, residents: input.residents, lambda1 }),
+    ...evaluatePlan({ assignments: after, beds: input.beds, residents: input.residents, lambda1, weights }),
     borrowed: [...borrowed.values()],
     changes: [...destination].map(([x, to]) => ({ application: x.application, from: x.bed, to }))
   };

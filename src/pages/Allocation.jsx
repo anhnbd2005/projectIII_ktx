@@ -3,6 +3,7 @@ import { api, dateTime, label } from '../api.js';
 import { Button, ErrorBanner, Field, Hint, Panel, Section, Table, Tag } from '../components/UI.jsx';
 import { useResources } from '../hooks.js';
 import { AllocationBoard } from './AllocationBoard.jsx';
+import { AllocationWeights, describeWeights, totalWeight } from './AllocationWeights.jsx';
 
 const score = value => Number(value || 0).toLocaleString('vi-VN', {maximumFractionDigits: 4});
 
@@ -15,6 +16,8 @@ export function AllocationPage({notify}) {
   const [seed,setSeed] = useState('KTX-2026');
   const [starts,setStarts] = useState(8);
   const [iterations,setIterations] = useState(2000);
+  const [defaults,setDefaults] = useState(null);
+  const [weights,setWeights] = useState(null);
   const [plans,setPlans] = useState([]);
   const [plan,setPlan] = useState(null);
   const [busy,setBusy] = useState(false);
@@ -26,6 +29,10 @@ export function AllocationPage({notify}) {
       setRoundCode((demo || rounds[0]).code);
     }
   },[rounds.length,roundCode]);
+
+  useEffect(()=>{
+    api('GET','/api/allocation-weights').then(result=>{setDefaults(result.item);setWeights(result.item);}).catch(err=>setPageError(err.message));
+  },[]);
 
   useEffect(()=>{
     if (!roundCode) return;
@@ -44,7 +51,8 @@ export function AllocationPage({notify}) {
     setBusy(true);setPageError('');
     try {
       const result = await api('POST','/api/allocation-plans/generate',{
-        round_code:roundCode,seed,starts:Number(starts),iterations:Number(iterations)
+        round_code:roundCode,seed,starts:Number(starts),iterations:Number(iterations),
+        weights:Object.fromEntries(Object.entries(weights).map(([name,value])=>[name,Number(value)||0]))
       });
       setPlan(result.item);setPlans(current=>[result.item,...current]);notify(result.message);
     } catch (err) { setPageError(err.message);notify(err.message,'error'); }
@@ -78,7 +86,8 @@ export function AllocationPage({notify}) {
         <Field label="Số lần chạy SA" hint="Giữ lần có điểm cao nhất."><input type="number" min="1" max="30" value={starts} onChange={e=>setStarts(e.target.value)}/></Field>
         <Field label="Số phép thử mỗi phòng" hint="Số lần thử hoán đổi trên mỗi phòng, trong một lần chạy."><input type="number" min="10" max="5000" value={iterations} onChange={e=>setIterations(e.target.value)}/></Field>
       </div>
-      <div className="form-actions"><Button onClick={generate} disabled={busy||!roundCode}>{busy?'Đang lập phương án…':'Tạo phương án dự kiến'}</Button></div>
+      {weights&&<AllocationWeights weights={weights} defaults={defaults} planWeights={plan?.config?.weights} onChange={setWeights} disabled={busy}/>}
+      <div className="form-actions"><Button onClick={generate} disabled={busy||!roundCode||!weights||totalWeight(weights)!==100}>{busy?'Đang lập phương án…':'Tạo phương án dự kiến'}</Button></div>
       <ErrorBanner message={error||pageError}/>
       {!loading&&!rounds.length&&<Hint>Chưa có đợt đã đóng. Hãy xử lý xong hồ sơ và đóng đợt trước khi chạy phân phòng.</Hint>}
     </Panel>
@@ -91,6 +100,7 @@ export function AllocationPage({notify}) {
           <div><span>Hồ sơ Đạt hợp lệ</span><strong>{plan.eligible_count}</strong></div><div><span>Được chọn để xếp</span><strong>{plan.selected_count}</strong></div><div><span>Đã xếp dự kiến</span><strong>{plan.assigned_count}</strong></div><div><span>Chưa xếp</span><strong>{plan.unassigned_count}</strong></div><div><span>Điểm tương thích</span><strong>{score(plan.compat_score)}</strong></div><div><span>Điểm cân bằng</span><strong>{score(plan.balance_score)}</strong></div><div><span>Điểm phương án</span><strong>{score(plan.plan_score)}</strong></div>
         </div>
         <div className="allocation-status-row"><Tag value={plan.status}/><span>Tạo lúc {dateTime(plan.created_at)}</span>{plan.confirmed_at&&<span>· Xác nhận lúc {dateTime(plan.confirmed_at)}</span>}</div>
+        {plan.config?.weights&&<Hint>Trọng số đã dùng: {describeWeights(plan.config.weights)}</Hint>}
         {plan.status==='DU_KIEN'&&<div className="form-actions"><Button onClick={confirm} disabled={busy||!plan.assigned_count}>Xác nhận phương án</Button><Hint>Xem trước chưa thay đổi giường. Khi xác nhận, server kiểm tra lại toàn bộ ràng buộc trong một giao dịch.</Hint></div>}
       </Panel>
 

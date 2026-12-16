@@ -48,6 +48,8 @@ export const CRITERIA = {
   cohort: { weight: 0.12, field: 'cohort' }
 };
 const CRITERIA_LIST = Object.entries(CRITERIA);
+/** Trọng số mặc định, dùng khi màn hình Phân phòng không gửi trọng số riêng: { province: 0.28, … } */
+export const DEFAULT_WEIGHTS = Object.fromEntries(CRITERIA_LIST.map(([name, criterion]) => [name, criterion.weight]));
 
 /** Tham số mặc định của SA; starts và iterations lấy từ màn hình Phân phòng. */
 export const DEFAULTS = {
@@ -84,13 +86,15 @@ function criterionSimilarity(a, b, field) {
 }
 
 /** Sim(A,B) = Σ w_k·s_k / Σ w_k trên các tiêu chí cả hai cùng có dữ liệu; không có tiêu chí nào thì 0. */
-export function similarity(a, b) {
+export function similarity(a, b, weights = DEFAULT_WEIGHTS) {
   let total = 0, weight = 0;
-  for (const [, criterion] of CRITERIA_LIST) {
+  for (const [name, criterion] of CRITERIA_LIST) {
+    const w = weights[name] ?? 0; // 0 = không xét tiêu chí này
+    if (!w) continue;
     const value = criterionSimilarity(a, b, criterion.field);
     if (value === null) continue;
-    total += criterion.weight * value;
-    weight += criterion.weight;
+    total += w * value;
+    weight += w;
   }
   return weight ? total / weight : 0;
 }
@@ -378,7 +382,7 @@ function solveSegment(key, students, beds, residentsByRoom, seed, settings) {
   const rooms = planRooms(beds, students.length);
   const people = [...students];
   const fixed = rooms.map(room => (residentsByRoom.get(room.code) ?? []).map(person => people.push(person) - 1));
-  const matrix = people.map(a => people.map(b => similarity(a, b)));
+  const matrix = people.map(a => people.map(b => similarity(a, b, settings.weights)));
   const initial = balancedGreedy(matrix, students.map(s => s.student_code), rooms.map(room => room.size), fixed);
   const occupancies = rooms.map(room => (room.occupied + room.size) / room.capacity);
   const score = members => evaluate(members.map((list, r) => roomScore([...fixed[r], ...list], matrix)),
@@ -417,17 +421,18 @@ function solveSegment(key, students, beds, residentsByRoom, seed, settings) {
  * @param {Bed[]} input.beds         Mọi giường trống trước khi xếp
  * @param {Resident[]} input.residents
  * @param {number} [input.lambda1]
+ * @param {Object} [input.weights]   Trọng số tiêu chí, mặc định DEFAULT_WEIGHTS
  * @returns {{ assignments: { application: Application, bed: Bed, compatibilityScore: number|null }[],
  *   rooms: Object[], score: Object, summary: Object }}
  */
-export function evaluatePlan({ assignments, beds, residents = [], lambda1 = DEFAULTS.lambda1 }) {
+export function evaluatePlan({ assignments, beds, residents = [], lambda1 = DEFAULTS.lambda1, weights = DEFAULT_WEIGHTS }) {
   const bedsByRoom = groupBy(beds, bed => bed.room_code);
   const residentsByRoom = groupBy(residents, person => person.room_code);
   const personal = new Map();
   const rooms = [...groupBy(assignments, item => item.bed.room_code)].map(([code, members]) => {
     const people = [...(residentsByRoom.get(code) ?? []), ...members.map(item => item.application)];
     const everyone = people.map((_, index) => index);
-    const matrix = people.map(a => people.map(b => similarity(a, b)));
+    const matrix = people.map(a => people.map(b => similarity(a, b, weights)));
     members.forEach((item, position) => {
       const me = people.length - members.length + position;
       personal.set(item, people.length < 2 ? null
@@ -484,7 +489,7 @@ const positiveInteger = (value, fallback) => (Number.isInteger(value) && value >
  * @param {Bed[]} input.beds
  * @param {Resident[]} [input.residents]      Người đang ở trong các phòng còn giường
  * @param {string} [input.seed]               Cùng dữ liệu + cùng seed → cùng kết quả
- * @param {Object} [input.config]             { starts, iterations }, xem DEFAULTS
+ * @param {Object} [input.config]             { starts, iterations, weights }, xem DEFAULTS và DEFAULT_WEIGHTS
  * @returns {{
  *   assignments: { application: Application, bed: Bed, compatibilityScore: number|null }[],
  *   score:  { compatScore: number, balanceScore: number, planScore: number },
@@ -499,7 +504,8 @@ export function runAllocation({ applications, beds, residents = [], seed = 'KTX-
   const settings = {
     ...DEFAULTS,
     starts: positiveInteger(config.starts, DEFAULTS.starts),
-    iterations: positiveInteger(config.iterations, DEFAULTS.iterations)
+    iterations: positiveInteger(config.iterations, DEFAULTS.iterations),
+    weights: config.weights ?? DEFAULT_WEIGHTS
   };
   const { beds: usableBeds, borrowed, shortages } = assignRoomGender(applications, beds);
   if (shortages.length) throw new Error(`Không đủ chỗ: ${checkFeasibility(applications, beds, Infinity).join('; ')}`);
@@ -518,11 +524,11 @@ export function runAllocation({ applications, beds, residents = [], seed = 'KTX-
   if (placed.length !== applications.length) violations.push('Còn sinh viên chưa được xếp');
   if (violations.length) throw new Error(`Phương án vi phạm ràng buộc: ${violations.join('; ')}`);
 
-  const { assignments, rooms, score, summary } = evaluatePlan({ assignments: placed, beds, residents, lambda1: settings.lambda1 });
+  const { assignments, rooms, score, summary } = evaluatePlan({ assignments: placed, beds, residents, lambda1: settings.lambda1, weights: settings.weights });
   return {
     assignments,
     score,
-    config: { ...settings, weights: Object.fromEntries(CRITERIA_LIST.map(([name, c]) => [name, c.weight])) },
+    config: settings,
     trace: {
       seed,
       stages: [

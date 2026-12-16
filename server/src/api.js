@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createSession, expireSession, sessionCookie, clearSessionCookie, sessionUser, verifyPassword, hashPassword } from './auth.js';
 import { inTransaction } from './db.js';
 import { loadAllocationInput } from './allocation-data.js';
-import { checkFeasibility, runAllocation } from './allocation-engine.js';
+import { DEFAULT_WEIGHTS, checkFeasibility, runAllocation } from './allocation-engine.js';
 import { MoveError, boardRooms, moveStudent } from './allocation-move.js';
 
 class ApiError extends Error {
@@ -181,6 +181,22 @@ function allocationPlan(db, planCode) {
 function allocationInput(db, round) {
   const input = loadAllocationInput(db, round);
   return { ...input, problems: checkFeasibility(input.eligible, input.beds, input.remainingQuota) };
+}
+/** Trọng số theo phần trăm, tổng 100 → phân số cho thuật toán. Không gửi thì dùng mặc định. */
+function normalizeWeights(value) {
+  if (value === undefined || value === null) return DEFAULT_WEIGHTS;
+  const names = Object.keys(DEFAULT_WEIGHTS);
+  if (typeof value !== 'object' || Object.keys(value).some(name => !names.includes(name))) bad('Trọng số có tiêu chí không hợp lệ');
+  const weights = {};
+  let total = 0;
+  for (const name of names) {
+    const percent = value[name];
+    if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) bad('Mỗi trọng số phải là số từ 0 đến 100');
+    weights[name] = percent / 100;
+    total += percent;
+  }
+  if (Math.abs(total - 100) > 0.01) bad(`Tổng trọng số phải bằng 100%, hiện là ${Math.round(total * 100) / 100}%`);
+  return weights;
 }
 function normalizeBuilding(data) {
   return {
@@ -547,6 +563,10 @@ export async function handleAPI(db, config, req, res) {
             JOIN registration_rounds r ON r.code=p.round_code ORDER BY p.created_at DESC LIMIT 50`).all();
       return send(res,200,{items});
     }
+    if (method === 'GET' && path === '/api/allocation-weights') {
+      mustBeManager(user);
+      return send(res,200,{item:Object.fromEntries(Object.entries(DEFAULT_WEIGHTS).map(([name,value]) => [name,Math.round(value*10000)/100]))});
+    }
     let allocationMatch = path.match(/^\/api\/allocation-plans\/([A-Za-z0-9_-]+)$/);
     if (method === 'GET' && allocationMatch) {
       mustBeManager(user);
@@ -563,6 +583,7 @@ export async function handleAPI(db, config, req, res) {
       const seed = text(input.seed || `${round.code}-DEMO`, 'Seed', {max:80});
       const starts = intValue(input.starts ?? 8, 'Tham số starts', 1, 30);
       const iterations = intValue(input.iterations ?? 2000, 'Tham số iterations', 10, 5000);
+      const weights = normalizeWeights(input.weights);
       const source = allocationInput(db,round);
       if (!source.eligible.length) bad('Không có hồ sơ Đạt nào cần phân phòng');
       if (source.problems.length) bad(`Chưa thể xếp hết sinh viên. ${source.problems.join('. ')}`,409);
@@ -571,7 +592,7 @@ export async function handleAPI(db, config, req, res) {
         beds: source.beds,
         residents: source.residents,
         seed,
-        config: {starts,iterations}
+        config: {starts,iterations,weights}
       });
       const planCode = `PA${randomBytes(8).toString('hex').toUpperCase()}`;
       const now = new Date().toISOString();
@@ -619,7 +640,7 @@ export async function handleAPI(db, config, req, res) {
         const details = db.prepare("SELECT application_code,bed_code FROM allocation_details WHERE plan_code=? AND status='DA_XEP_DU_KIEN' ORDER BY id").all(planCode);
         let result;
         try {
-          result = moveStudent(loadAllocationInput(db,exists(db,'registration_rounds',plan.round_code)),details,move,JSON.parse(plan.config_json).lambda1);
+          result = moveStudent(loadAllocationInput(db,exists(db,'registration_rounds',plan.round_code)),details,move,JSON.parse(plan.config_json));
         } catch (error) {
           if (error instanceof MoveError) bad(error.message,409);
           throw error;

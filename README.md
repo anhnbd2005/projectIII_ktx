@@ -100,7 +100,7 @@ Balanced Greedy + Simulated Annealing, theo proposal của dự án.
 
 **Chuyển phòng thủ công.** Khi phương án còn *Dự kiến*, cán bộ kéo sinh viên vào chỗ trống để chuyển, hoặc thả lên sinh viên khác để hoán đổi. Server từ chối nếu sai giới tính, sai loại phòng, phòng đã đủ hoặc không hoạt động. Mỗi lần chuyển được lưu vào `trace.manual_changes` và nhật ký thao tác.
 
-Thiếu dữ liệu ở tiêu chí nào thì bỏ tiêu chí đó khỏi cặp. Trọng số sửa ở `CRITERIA`, tham số SA sửa ở `DEFAULTS`. Cùng dữ liệu, tham số và *Mã lần chạy* luôn cho cùng kết quả.
+Thiếu dữ liệu ở tiêu chí nào thì bỏ tiêu chí đó khỏi cặp. Trọng số chỉnh được trên màn hình Phân phòng trước mỗi lần chạy (tổng 100%) và được lưu cùng phương án; giá trị mặc định ở `CRITERIA`. Tham số SA sửa ở `DEFAULTS`. Cùng dữ liệu, tham số và *Mã lần chạy* luôn cho cùng kết quả.
 
 Chạy thử: `node scripts/try-allocation.mjs [MA_DOT] [SEED] [STARTS] [ITERATIONS]`, hoặc đăng nhập `canbo@ktx.local` → **Phân phòng** → đợt `DOT-ALGO-DEMO`.
 
@@ -165,4 +165,4 @@ app-local/
 
 `npm test`: 41 test, tất cả đạt.
 
-`npm run test:scenarios` chạy 55 kịch bản của thuật toán phân phòng và ghi kết quả vào `docs/KICH-BAN-TEST.md`.
+`npm run test:scenarios` chạy 59 kịch bản của thuật toán phân phòng và ghi kết quả vào `docs/KICH-BAN-TEST.md`.

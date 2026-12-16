@@ -1,6 +1,6 @@
 # Kịch bản kiểm thử thuật toán phân phòng
 
-Đạt **55/55** kịch bản.
+Đạt **59/59** kịch bản.
 
 File này do `npm run test:scenarios` ghi ra. Cột "Mong đợi" viết sẵn trong `tests/scenarios/definitions.mjs`; cột "Thực tế" lấy từ lần chạy gần nhất.
 
@@ -87,8 +87,8 @@ Ký hiệu: P6, P8, P10 là phòng 6, 8, 10 giường. Phòng có mã `M-` ở t
 | Mã | Kịch bản | Dữ liệu vào | Mong đợi | Thực tế | Kết quả |
 | --- | --- | --- | --- | --- | --- |
 | H1 | 2.000 bộ dữ liệu ngẫu nhiên, đối chiếu với vét cạn | Mỗi bộ 1–7 phòng P6 (có phòng dở dang, giường bảo trì, phòng khóa giới), 0–19 nam và 0–19 nữ | Có cách xếp hết thì thuật toán luôn xếp hết và đổi giới ít phòng nhất; không có thì từ chối | 942 bộ xếp hết, 1054 bộ từ chối đúng, 0 sai lệch | Đạt |
-| H2 | 500 sinh viên | Bộ dữ liệu experiments/data/kb1-500: 543 giường, 58 người đang ở | Đủ 500 người, 0 vi phạm, dưới 5 giây | 500/500 người, 0 vi phạm, F = 0,3790, 0,28 giây | Đạt |
-| H3 | 1.000 sinh viên | Bộ dữ liệu experiments/data/kb2-1000: 1.073 giường, 51 người đang ở | Đủ 1.000 người, 0 vi phạm, dưới 5 giây | 1000/1000 người, 0 vi phạm, F = 0,4532, 0,59 giây | Đạt |
+| H2 | 500 sinh viên | Bộ dữ liệu experiments/data/kb1-500: 543 giường, 58 người đang ở | Đủ 500 người, 0 vi phạm, dưới 5 giây | 500/500 người, 0 vi phạm, F = 0,3790, 0,29 giây | Đạt |
+| H3 | 1.000 sinh viên | Bộ dữ liệu experiments/data/kb2-1000: 1.073 giường, 51 người đang ở | Đủ 1.000 người, 0 vi phạm, dưới 5 giây | 1000/1000 người, 0 vi phạm, F = 0,4532, 0,60 giây | Đạt |
 
 ## I. Chuyển phòng thủ công (kéo thả)
 
@@ -105,3 +105,12 @@ Ký hiệu: P6, P8, P10 là phòng 6, 8, 10 giường. Phòng có mã `M-` ở t
 | I8 | Chỉ chỉnh được phương án dự kiến, và chỉ cán bộ được chỉnh | Gọi chuyển phòng bằng tài khoản sinh viên; rồi xác nhận phương án và chuyển tiếp | Lần lượt 403 và 409 | Sinh viên: 403; sau xác nhận: 409 "Chỉ chuyển phòng được khi phương án còn ở trạng thái Dự kiến" | Đạt |
 | I9 | Xác nhận sau khi chỉnh tay | Hoán đổi 2 sinh viên và chuyển 1 sinh viên, rồi xác nhận | 98 hợp đồng đúng theo giường sau khi chỉnh, 0 vi phạm | 98 hợp đồng khớp, 0 vi phạm | Đạt |
 | I10 | 300 thao tác kéo thả ngẫu nhiên | Thêm 1 phòng P6 trống dùng chung; 300 lần chuyển hoặc hoán đổi ngẫu nhiên, đúng lẫn sai | Sau mỗi lần, phương án vẫn đủ 98 người, 0 vi phạm; lần bị từ chối không đổi gì; điểm luôn khớp khi tính lại | 27 lần chuyển được, 273 lần từ chối, 0 vi phạm | Đạt |
+
+## J. Trọng số tùy chỉnh trước khi tạo phương án
+
+| Mã | Kịch bản | Dữ liệu vào | Mong đợi | Thực tế | Kết quả |
+| --- | --- | --- | --- | --- | --- |
+| J1 | Đổi trọng số thì đổi cách ghép | 8 nam: 2 tỉnh × 2 ngành, mỗi tổ hợp 2 người; 2 phòng P6. Chạy với tỉnh 100%, rồi với ngành 100% | Lần 1 mỗi phòng một tỉnh, lần 2 mỗi phòng một ngành | Tỉnh 100%: 2 phòng thuần tỉnh; ngành 100%: 2 phòng thuần ngành | Đạt |
+| J2 | Trọng số không hợp lệ bị từ chối | Gửi lần lượt: tổng 90%, có số âm, thiếu một tiêu chí, tiêu chí lạ | Cả bốn lần lỗi 400, không lưu phương án nào | "Tổng trọng số phải bằng 100%, hiện là 90%" | Đạt |
+| J3 | Không gửi trọng số thì dùng mặc định trong code | Tạo phương án không kèm trọng số, rồi tạo lại với đúng trọng số mặc định | Hai phương án giống hệt nhau, và trọng số được lưu trong phương án | Giống hệt nhau | Đạt |
+| J4 | Chuyển tay dùng đúng trọng số của phương án | Tạo phương án demo với ngành 100%, rồi hoán đổi 2 nam P8 | Điểm sau khi chuyển tính theo ngành 100%, không quay về mặc định | F: 0,3682 → 0,3572 | Đạt |

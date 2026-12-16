@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { balancedGreedy, checkFeasibility, evaluatePlan, runAllocation, similarity } from '../../server/src/allocation-engine.js';
+import { DEFAULT_WEIGHTS, balancedGreedy, checkFeasibility, evaluatePlan, runAllocation, similarity } from '../../server/src/allocation-engine.js';
 import { loadAllocationInput } from '../../server/src/allocation-data.js';
 import { seedAllocationDemoData } from '../../server/src/db.js';
 import { ROUND, auditPlan, buildDatabase, readDataset } from '../../experiments/lib.mjs';
@@ -126,7 +126,7 @@ const withBoard = (action, prepare = () => {}) => withSystem(async system => {
 function checkScores(db, plan) {
   const input = loadAllocationInput(db, db.prepare('SELECT * FROM registration_rounds WHERE code=?').get(DEMO));
   const assignments = plan.details.map(x => ({ application: input.eligible.find(a => a.code === x.application_code), bed: input.beds.find(b => b.code === x.bed_code) }));
-  const again = evaluatePlan({ assignments, beds: input.beds, residents: input.residents });
+  const again = evaluatePlan({ assignments, beds: input.beds, residents: input.residents, weights: JSON.parse(plan.config_json).weights });
   near(plan.plan_score, again.score.planScore, 'điểm phương án');
   again.assignments.forEach((x, i) => assert.ok(Math.abs((x.compatibilityScore ?? -1) - (plan.details[i].compatibility_score ?? -1)) < 1e-6, 'điểm cá nhân'));
 }
@@ -141,7 +141,8 @@ export const GROUPS = {
   F: 'Tính ổn định',
   G: 'Chạy trên CSDL và API thật',
   H: 'Quy mô lớn và ngẫu nhiên',
-  I: 'Chuyển phòng thủ công (kéo thả)'
+  I: 'Chuyển phòng thủ công (kéo thả)',
+  J: 'Trọng số tùy chỉnh trước khi tạo phương án'
 };
 
 export const SCENARIOS = [
@@ -777,5 +778,54 @@ export const SCENARIOS = [
       }
       assert.ok(done > 20 && denied > 20, `chỉ ${done} lần được, ${denied} lần từ chối`);
       return `${done} lần chuyển được, ${denied} lần từ chối, 0 vi phạm`;
+    }) },
+
+  // ---------------------------------------------------------------- J
+  { id: 'J1', title: 'Đổi trọng số thì đổi cách ghép',
+    input: '8 nam: 2 tỉnh × 2 ngành, mỗi tổ hợp 2 người; 2 phòng P6. Chạy với tỉnh 100%, rồi với ngành 100%',
+    expected: 'Lần 1 mỗi phòng một tỉnh, lần 2 mỗi phòng một ngành',
+    run() {
+      const applications = people('SV', 'NAM', 8).map((a, i) => ({ ...a, province_code: `T${i % 2}`, program_code: `N${Math.floor(i / 2) % 2}` }));
+      const beds = [...room('M-101', 'NAM'), ...room('M-102', 'NAM')], only = name => ({ config: { weights: { [name]: 1 } } });
+      const byProvince = solve(applications, beds, only('province')), byProgram = solve(applications, beds, only('program'));
+      for (const x of byProvince.trace.rooms) assert.deepEqual([x.province_similarity, x.program_similarity < 1], [1, true]);
+      for (const x of byProgram.trace.rooms) assert.deepEqual([x.program_similarity, x.province_similarity < 1], [1, true]);
+      return 'Tỉnh 100%: 2 phòng thuần tỉnh; ngành 100%: 2 phòng thuần ngành';
+    } },
+  { id: 'J2', title: 'Trọng số không hợp lệ bị từ chối',
+    input: 'Gửi lần lượt: tổng 90%, có số âm, thiếu một tiêu chí, tiêu chí lạ',
+    expected: 'Cả bốn lần lỗi 400, không lưu phương án nào',
+    run: () => withSystem(async ({ api, count }) => {
+      const good = (await api('GET', '/api/allocation-weights')).data.item, { cohort, ...missing } = good;
+      const send = weights => api('POST', '/api/allocation-plans/generate', { round_code: DEMO, seed: 'X', weights });
+      const replies = [await send({ ...good, province: good.province - 10 }), await send({ ...good, province: good.province + 50, cohort: cohort - 50 }), await send(missing), await send({ ...good, abc: 0 })];
+      assert.deepEqual(replies.map(r => r.status), [400, 400, 400, 400]);
+      assert.match(replies[0].data.error, /90%/);
+      assert.equal(count('allocation_plans'), 0);
+      return `"${replies[0].data.error}"`;
+    }) },
+  { id: 'J3', title: 'Không gửi trọng số thì dùng mặc định trong code',
+    input: 'Tạo phương án không kèm trọng số, rồi tạo lại với đúng trọng số mặc định',
+    expected: 'Hai phương án giống hệt nhau, và trọng số được lưu trong phương án',
+    run: () => withSystem(async ({ api, generate }) => {
+      const first = created(await generate('J')), weights = (await api('GET', '/api/allocation-weights')).data.item;
+      const second = created(await api('POST', '/api/allocation-plans/generate', { round_code: DEMO, seed: 'J', weights }));
+      const beds = plan => plan.details.map(x => x.bed_code).join();
+      assert.deepEqual(first.config.weights, DEFAULT_WEIGHTS);
+      assert.deepEqual([second.config.weights, beds(second)], [first.config.weights, beds(first)]);
+      return 'Giống hệt nhau';
+    }) },
+  { id: 'J4', title: 'Chuyển tay dùng đúng trọng số của phương án',
+    input: 'Tạo phương án demo với ngành 100%, rồi hoán đổi 2 nam P8',
+    expected: 'Điểm sau khi chuyển tính theo ngành 100%, không quay về mặc định',
+    run: () => withSystem(async ({ db, api }) => {
+      const weights = { province: 0, commune: 0, region: 0, school: 0, program: 100, cohort: 0 };
+      const plan = created(await api('POST', '/api/allocation-plans/generate', { round_code: DEMO, seed: 'J', weights }));
+      const of = code => plan.details.find(x => x.room_code === code).application_code;
+      const r = await api('POST', `/api/allocation-plans/${plan.code}/move`, { application_code: of('B5-101'), swap_with: of('B6-101') });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      checkScores(db, r.data.item);
+      for (const x of r.data.item.trace.rooms) near(x.room_similarity_score, x.program_similarity);
+      return `F: ${so(plan.plan_score)} → ${so(r.data.item.plan_score)}`;
     }) }
 ];
