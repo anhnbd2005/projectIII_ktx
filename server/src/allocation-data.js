@@ -7,7 +7,7 @@
 const APPLICATIONS_SQL = `
   SELECT a.code, a.student_code, a.round_code, a.submitted_at, a.room_type_code, a.preferred_building,
          s.full_name, s.gender, s.priority_group, s.faculty, s.program, s.cohort, s.hometown_province,
-         s.school_code, s.program_code, s.province_code
+         s.school_code, s.program_code, s.province_code, s.commune_code
   FROM applications a
   JOIN students s ON s.code = a.student_code
   WHERE a.round_code = ? AND a.status = 'DAT'
@@ -34,7 +34,7 @@ const BEDS_SQL = `
 /** Q3 – Người đang ở hoặc chờ nhận phòng, trong những phòng còn giường trống (thành viên cố định). */
 const RESIDENTS_SQL = `
   SELECT be.room_code, s.code AS student_code, s.faculty, s.program, s.cohort, s.hometown_province,
-         s.school_code, s.program_code, s.province_code
+         s.school_code, s.program_code, s.province_code, s.commune_code
   FROM dorm_contracts c
   JOIN beds be ON be.code = c.bed_code
   JOIN students s ON s.code = c.student_code

@@ -605,21 +605,23 @@ export async function handleAPI(db, config, req, res) {
         if (!plan) bad('Không tìm thấy phương án phân phòng',404);
         if (plan.status !== 'DU_KIEN') bad('Chỉ xác nhận phương án đang ở trạng thái Dự kiến');
         const details = db.prepare(`SELECT d.*, a.student_code, a.status AS application_status,
-            a.room_type_code, s.gender, r.room_type_code AS actual_room_type,
-            be.room_code, be.status AS bed_status
-          FROM allocation_details d
-          JOIN applications a ON a.code=d.application_code
-          JOIN students s ON s.code=a.student_code
-          JOIN beds be ON be.code=d.bed_code
-          JOIN rooms r ON r.code=be.room_code
-          WHERE d.plan_code=? AND d.status='DA_XEP_DU_KIEN'
-          ORDER BY d.id`).all(planCode);
+              a.room_type_code, s.gender, r.room_type_code AS actual_room_type,
+              be.room_code, be.status AS bed_status, r.status AS room_status, b.status AS      building_status
+            FROM allocation_details d
+            JOIN applications a ON a.code=d.application_code
+            JOIN students s ON s.code=a.student_code
+            JOIN beds be ON be.code=d.bed_code
+            JOIN rooms r ON r.code=be.room_code
+            JOIN buildings b ON b.code=r.building_code
+            WHERE d.plan_code=? AND d.status='DA_XEP_DU_KIEN'
+            ORDER BY d.id`).all(planCode);
         if (!details.length) bad('Phương án không có dòng hợp lệ để xác nhận');
         // Đọc lại sau mỗi hợp đồng: người đầu tiên vào phòng trống quyết định giới tính của phòng.
         const roomGender = db.prepare('SELECT gender, can_lend FROM room_gender WHERE room_code=?');
         for (const item of details) {
           if (item.application_status !== 'DAT') bad(`Hồ sơ ${item.application_code} không còn ở trạng thái Đạt`,409);
           if (item.bed_status !== 'TRONG') bad(`Giường ${item.bed_code} không còn trống`,409);
+          if (item.room_status !== 'BINH_THUONG' || item.building_status !== 'HOAT_DONG') bad(`Phòng ${item.room_code} không còn hoạt động`,409);
           if (item.room_type_code !== item.actual_room_type) bad(`Giường ${item.bed_code} sai loại phòng`,409);
           const room = roomGender.get(item.room_code);
           if (item.gender !== room.gender && !room.can_lend) bad(`Giường ${item.bed_code} sai giới tính phòng`,409);

@@ -101,13 +101,13 @@ test('submission time and input order do not change the result', () => {
 });
 
 test('similarity follows the proposal weights and drops criteria with missing data', () => {
-  const a = { province_code:'40', region_code:'BTB', school_code:'ORG07', program_code:'IT1', cohort:'K70' };
+  const a = { province_code:'40', commune_code:'X1', region_code:'BTB', school_code:'ORG07', program_code:'IT1', cohort:'K70' };
   const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-9, `${x} ≠ ${y}`);
   near(similarity(a, a), 1);
-  near(similarity(a, { ...a, province_code:'42' }), 0.75);               // khác tỉnh, cùng vùng
-  near(similarity(a, { ...a, program_code:'IT2', cohort:'K69' }), 0.55);
-  near(similarity(a, { ...a, program_code:'IT-E10' }), 0.70);              // chương trình tiên tiến là ngành khác
-  near(similarity(a, { ...a, program_code:null, cohort:'K69' }), 0.55 / 0.70); // bỏ ngành khỏi tử và mẫu
+  near(similarity(a, { ...a, province_code:'42', commune_code:'X2' }), 0.64); // khác tỉnh, khác xã, cùng vùng
+  near(similarity(a, { ...a, program_code:'IT2', cohort:'K69' }), 0.64);
+  near(similarity(a, { ...a, program_code:'IT-E10' }), 0.76);              // chương trình tiên tiến là ngành khác
+  near(similarity(a, { ...a, program_code:null, cohort:'K69' }), 0.64 / 0.76); // bỏ ngành khỏi tử và mẫu
   near(similarity(a, {}), 0);
 });
 

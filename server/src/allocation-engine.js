@@ -39,11 +39,12 @@
 
 /** Tiêu chí tương đồng: trọng số w_k và trường dữ liệu để so sánh. */
 export const CRITERIA = {
-  province: { weight: 0.25, field: 'province_code' },
-  region: { weight: 0.10, field: 'region_code' },
-  school: { weight: 0.20, field: 'school_code' },
-  program: { weight: 0.30, field: 'program_code' },
-  cohort: { weight: 0.15, field: 'cohort' }
+  province: { weight: 0.28, field: 'province_code' },
+  commune: { weight: 0.08, field: 'commune_code' },
+  region: { weight: 0.12, field: 'region_code' },
+  school: { weight: 0.16, field: 'school_code' },
+  program: { weight: 0.24, field: 'program_code' },
+  cohort: { weight: 0.12, field: 'cohort' }
 };
 const CRITERIA_LIST = Object.entries(CRITERIA);
 

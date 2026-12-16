@@ -81,7 +81,7 @@ export function buildDatabase(file, data) {
  * Đọc bảng allocation_details rồi đối chiếu với dữ liệu gốc bằng SQL; không dùng hàm nào của allocation-engine.js.
  * initialBeds: trạng thái giường TRƯỚC khi chạy, vì xác nhận phương án làm đổi trạng thái.
  */
-export function auditPlan(db, planCode, initialBeds) {
+export function auditPlan(db, planCode, initialBeds, roundCode = ROUND) {
   const count = (sql, ...args) => db.prepare(sql).get(...args).n;
   const placed = `FROM allocation_details d JOIN applications a ON a.code=d.application_code JOIN students s ON s.code=a.student_code
     JOIN beds be ON be.code=d.bed_code JOIN rooms r ON r.code=be.room_code JOIN buildings b ON b.code=r.building_code
@@ -107,9 +107,9 @@ export function auditPlan(db, planCode, initialBeds) {
     'Giường không trống trước khi xếp': rows.filter(r => before.get(r.bed_code)?.status !== 'TRONG').length,
     'Phòng hoặc tòa không hoạt động': count(`SELECT COUNT(*) n ${placed} AND (r.status<>'BINH_THUONG' OR b.status<>'HOAT_DONG')`),
     'Hồ sơ không đạt': count(`SELECT COUNT(*) n ${placed} AND a.status<>'DAT'`),
-    'Hồ sơ sai đợt': count(`SELECT COUNT(*) n ${placed} AND a.round_code<>?`, ROUND),
-    'Vượt chỉ tiêu': Math.max(0, rows.length - count('SELECT quota n FROM registration_rounds WHERE code=?', ROUND)),
+    'Hồ sơ sai đợt': count(`SELECT COUNT(*) n ${placed} AND a.round_code<>?`, roundCode),
+    'Vượt chỉ tiêu': Math.max(0, rows.length - count('SELECT quota n FROM registration_rounds WHERE code=?', roundCode)),
     'Hồ sơ Đạt không được xếp giường': count(`SELECT COUNT(*) n FROM applications a WHERE a.round_code=? AND a.status='DAT'
-        AND NOT EXISTS (SELECT 1 FROM allocation_details d WHERE d.plan_code=? AND d.application_code=a.code AND d.bed_code IS NOT NULL)`, ROUND, planCode)
+        AND NOT EXISTS (SELECT 1 FROM allocation_details d WHERE d.plan_code=? AND d.application_code=a.code AND d.bed_code IS NOT NULL)`, roundCode, planCode)
   };
 }

@@ -159,3 +159,5 @@ app-local/
 ## 9. Trạng thái test
 
 `npm test`: 41 test, tất cả đạt.
+
+`npm run test:scenarios` chạy 40 kịch bản của thuật toán phân phòng và ghi kết quả vào `docs/KICH-BAN-TEST.md`.
