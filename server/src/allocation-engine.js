@@ -15,6 +15,7 @@
  * @typedef {Object} Person  Trường bị thiếu (null, rỗng) thì tiêu chí đó bị bỏ qua.
  * @property {string} student_code
  * @property {string|null} [province_code]
+ * @property {string|null} [commune_code]   Mã xã/phường
  * @property {string|null} [region_code]
  * @property {string|null} [school_code]
  * @property {string|null} [program_code]  Chương trình chuẩn và tiên tiến là hai mã khác nhau → khác ngành
@@ -401,19 +402,48 @@ function solveSegment(key, students, beds, residentsByRoom, seed, settings) {
   }
   trace.best_score = score(members).objective;
 
-  const solvedRooms = rooms.map((room, r) => {
-    const group = [...fixed[r], ...members[r]];
+  const assignments = rooms.flatMap((room, r) =>
+    // Phân giường: theo thứ tự mã sinh viên.
+    [...members[r]].sort((a, b) => a - b).map((index, position) => ({ application: students[index], bed: room.beds[position] })));
+  return { assignments, trace };
+}
+
+// ---------------------------------------------------------------- Bước 6: tổng hợp
+
+/**
+ * Chấm điểm một phương án bất kỳ: do thuật toán xếp, hoặc sau khi cán bộ chuyển phòng bằng tay.
+ * @param {Object} input
+ * @param {{ application: Application, bed: Bed }[]} input.assignments
+ * @param {Bed[]} input.beds         Mọi giường trống trước khi xếp
+ * @param {Resident[]} input.residents
+ * @param {number} [input.lambda1]
+ * @returns {{ assignments: { application: Application, bed: Bed, compatibilityScore: number|null }[],
+ *   rooms: Object[], score: Object, summary: Object }}
+ */
+export function evaluatePlan({ assignments, beds, residents = [], lambda1 = DEFAULTS.lambda1 }) {
+  const bedsByRoom = groupBy(beds, bed => bed.room_code);
+  const residentsByRoom = groupBy(residents, person => person.room_code);
+  const personal = new Map();
+  const rooms = [...groupBy(assignments, item => item.bed.room_code)].map(([code, members]) => {
+    const people = [...(residentsByRoom.get(code) ?? []), ...members.map(item => item.application)];
+    const everyone = people.map((_, index) => index);
+    const matrix = people.map(a => people.map(b => similarity(a, b)));
+    members.forEach((item, position) => {
+      const me = people.length - members.length + position;
+      personal.set(item, people.length < 2 ? null
+        : everyone.reduce((sum, other) => sum + (other === me ? 0 : matrix[me][other]), 0) / (people.length - 1));
+    });
+    const { occupied_beds: occupied, capacity = occupied + bedsByRoom.get(code).length, room_type_code } = members[0].bed;
     const stats = {
-      room_code: room.code, room_type_code: beds[0].room_type_code, gender: beds[0].gender_policy, capacity: room.capacity,
-      occupied_before: room.occupied, assigned_students: room.size,
-      empty_beds: room.capacity - room.occupied - room.size, occupancy_rate: occupancies[r],
-      room_similarity_score: roomScore(group, matrix)
+      room_code: code, room_type_code, gender: members[0].application.gender, capacity,
+      occupied_before: occupied, assigned_students: members.length, empty_beds: capacity - occupied - members.length,
+      occupancy_rate: (occupied + members.length) / capacity, room_similarity_score: roomScore(everyone, matrix)
     };
     for (const [name, { field }] of CRITERIA_LIST) {
       let total = 0, pairs = 0;
-      for (let i = 0; i < group.length; i += 1) {
-        for (let j = i + 1; j < group.length; j += 1) {
-          const value = criterionSimilarity(people[group[i]], people[group[j]], field);
+      for (let i = 0; i < people.length; i += 1) {
+        for (let j = i + 1; j < people.length; j += 1) {
+          const value = criterionSimilarity(people[i], people[j], field);
           if (value !== null) { total += value; pairs += 1; }
         }
       }
@@ -421,21 +451,29 @@ function solveSegment(key, students, beds, residentsByRoom, seed, settings) {
     }
     return stats;
   });
-  const assignments = rooms.flatMap((room, r) =>
-    // Phân giường: theo thứ tự mã sinh viên.
-    [...members[r]].sort((a, b) => a - b).map((index, position) => {
-      const others = [...fixed[r], ...members[r]].filter(other => other !== index);
-      return {
-        application: students[index],
-        bed: room.beds[position],
-        compatibilityScore: others.length
-          ? others.reduce((sum, other) => sum + matrix[index][other], 0) / others.length : null
-      };
-    }));
-  return { assignments, rooms: solvedRooms, trace };
-}
 
-// ---------------------------------------------------------------- Bước 6: tổng hợp
+  const total = evaluate(rooms.map(room => room.room_similarity_score), rooms.map(room => room.occupancy_rate), lambda1);
+  const average = name => {
+    const known = rooms.map(room => room[name]).filter(value => value !== null);
+    return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
+  };
+  return {
+    assignments: assignments.map(item => ({ ...item, compatibilityScore: personal.get(item) })),
+    rooms,
+    score: { compatScore: total.sim, balanceScore: 1 - total.variance, planScore: total.objective },
+    summary: {
+      total_students: assignments.length,
+      assigned_students: assignments.length,
+      total_rooms: bedsByRoom.size,
+      used_rooms: rooms.length,
+      empty_rooms: [...bedsByRoom.values()].filter(items => items[0].occupied_beds === 0).length
+        - rooms.filter(room => room.occupied_before === 0).length,
+      remaining_beds: beds.length - assignments.length,
+      objective_score: total.objective,
+      ...Object.fromEntries(CRITERIA_LIST.map(([name]) => [`${name}_similarity`, average(`${name}_similarity`)]))
+    }
+  };
+}
 
 const positiveInteger = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
 
@@ -468,40 +506,22 @@ export function runAllocation({ applications, beds, residents = [], seed = 'KTX-
   const ordered = [...applications].sort((a, b) => (a.student_code < b.student_code ? -1 : 1));
   const bedGroups = groupBy(usableBeds, bedKey);
   const residentsByRoom = groupBy(residents, person => person.room_code);
-  const assignments = [], segments = [], rooms = [];
+  const placed = [], segments = [];
 
   for (const [key, students] of groupBy(ordered, applicationKey)) {
     const solved = solveSegment(key, students, bedGroups.get(key), residentsByRoom, seed, settings);
-    assignments.push(...solved.assignments);
-    rooms.push(...solved.rooms);
+    placed.push(...solved.assignments);
     segments.push(solved.trace);
   }
 
-  const violations = verifyHardConstraints(assignments);
-  if (assignments.length !== applications.length) violations.push('Còn sinh viên chưa được xếp');
+  const violations = verifyHardConstraints(placed);
+  if (placed.length !== applications.length) violations.push('Còn sinh viên chưa được xếp');
   if (violations.length) throw new Error(`Phương án vi phạm ràng buộc: ${violations.join('; ')}`);
 
-  const total = evaluate(rooms.map(room => room.room_similarity_score),
-    rooms.map(room => room.occupancy_rate), settings.lambda1);
-  const average = name => {
-    const known = rooms.map(room => room[name]).filter(value => value !== null);
-    return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : null;
-  };
-  const availableRooms = [...groupBy(beds, bed => bed.room_code).values()];
-  const summary = {
-    total_students: applications.length,
-    assigned_students: assignments.length,
-    total_rooms: availableRooms.length,
-    used_rooms: rooms.length,
-    empty_rooms: availableRooms.filter(items => items[0].occupied_beds === 0).length
-      - rooms.filter(room => room.occupied_before === 0).length,
-    remaining_beds: beds.length - assignments.length,
-    objective_score: total.objective,
-    ...Object.fromEntries(CRITERIA_LIST.map(([name]) => [`${name}_similarity`, average(`${name}_similarity`)]))
-  };
+  const { assignments, rooms, score, summary } = evaluatePlan({ assignments: placed, beds, residents, lambda1: settings.lambda1 });
   return {
     assignments,
-    score: { compatScore: total.sim, balanceScore: 1 - total.variance, planScore: total.objective },
+    score,
     config: { ...settings, weights: Object.fromEntries(CRITERIA_LIST.map(([name, c]) => [name, c.weight])) },
     trace: {
       seed,

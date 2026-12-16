@@ -3,6 +3,7 @@ import { createSession, expireSession, sessionCookie, clearSessionCookie, sessio
 import { inTransaction } from './db.js';
 import { loadAllocationInput } from './allocation-data.js';
 import { checkFeasibility, runAllocation } from './allocation-engine.js';
+import { MoveError, boardRooms, moveStudent } from './allocation-move.js';
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -60,7 +61,7 @@ function isRequired(condition, message) { if (!condition) bad(message); }
 function allowedGroup(group) { return choice(group ?? 'TAT_CA', ['TAT_CA','THUONG','UT1','UT2','UT3'], 'Nhóm đối tượng'); }
 function exists(db, table, key) {
   // Table names are internal constants, never user input.
-  if (!['buildings','room_types','rooms','beds','students','registration_rounds'].includes(table)) throw Error('Invalid table');
+  if (!['buildings','room_types','rooms','beds','students','registration_rounds','allocation_plans'].includes(table)) throw Error('Invalid table');
   const row = db.prepare(`SELECT * FROM ${table} WHERE code = ?`).get(key);
   if (!row) bad('Không tìm thấy dữ liệu liên quan', 404);
   return row;
@@ -596,6 +597,54 @@ export async function handleAPI(db, config, req, res) {
       });
       return send(res,201,{message:'Đã tạo phương án dự kiến; chưa thay đổi trạng thái giường',item:allocationPlan(db,planCode)});
     }
+    allocationMatch = path.match(/^\/api\/allocation-plans\/([A-Za-z0-9_-]+)\/board$/);
+    if (method === 'GET' && allocationMatch) {
+      mustBeManager(user);
+      const plan = exists(db,'allocation_plans',allocationMatch[1]);
+      const buildings = new Map(db.prepare('SELECT code,name FROM buildings').all().map(x => [x.code,x.name]));
+      return send(res,200,{items:boardRooms(loadAllocationInput(db,exists(db,'registration_rounds',plan.round_code)),buildings)});
+    }
+    allocationMatch = path.match(/^\/api\/allocation-plans\/([A-Za-z0-9_-]+)\/move$/);
+    if (method === 'POST' && allocationMatch) {
+      mustBeManager(user);
+      const planCode = allocationMatch[1];
+      const input = await bodyJSON(req);
+      const move = { application_code:code(input.application_code,'Mã hồ sơ') };
+      if (input.swap_with) move.swap_with = code(input.swap_with,'Mã hồ sơ hoán đổi');
+      else move.room_code = code(input.room_code,'Mã phòng');
+      let message;
+      inTransaction(db,()=>{
+        const plan = exists(db,'allocation_plans',planCode);
+        if (plan.status !== 'DU_KIEN') bad('Chỉ chuyển phòng được khi phương án còn ở trạng thái Dự kiến',409);
+        const details = db.prepare("SELECT application_code,bed_code FROM allocation_details WHERE plan_code=? AND status='DA_XEP_DU_KIEN' ORDER BY id").all(planCode);
+        let result;
+        try {
+          result = moveStudent(loadAllocationInput(db,exists(db,'registration_rounds',plan.round_code)),details,move,JSON.parse(plan.config_json).lambda1);
+        } catch (error) {
+          if (error instanceof MoveError) bad(error.message,409);
+          throw error;
+        }
+        // Bỏ giường cũ trước vì (plan_code, bed_code) là duy nhất.
+        const clear = db.prepare('UPDATE allocation_details SET bed_code=NULL WHERE plan_code=? AND application_code=?');
+        for (const change of result.changes) clear.run(planCode,change.application.code);
+        const save = db.prepare('UPDATE allocation_details SET room_code=?,bed_code=?,compatibility_score=? WHERE plan_code=? AND application_code=?');
+        for (const item of result.assignments) {
+          save.run(item.bed.room_code,item.bed.code,item.compatibilityScore,planCode,item.application.code);
+        }
+        const moves = result.changes.map(x => ({student_code:x.application.student_code,full_name:x.application.full_name,
+          from:x.from.room_code,to:x.to.room_code}));
+        const trace = JSON.parse(plan.trace_json);
+        trace.algorithm_score ??= plan.plan_score;
+        trace.manual_changes = [...(trace.manual_changes ?? []),{at:new Date().toISOString(),by:user.email,moves}];
+        Object.assign(trace,{rooms:result.rooms,summary:result.summary,borrowed:result.borrowed});
+        db.prepare('UPDATE allocation_plans SET trace_json=?,compat_score=?,balance_score=?,plan_score=? WHERE code=?')
+          .run(JSON.stringify(trace),result.score.compatScore,result.score.balanceScore,result.score.planScore,planCode);
+        audit(db,user,'MOVE_ALLOCATION_STUDENT','allocation_plans',planCode,{moves});
+        message = moves.length === 2 ? `Đã hoán đổi ${moves[0].full_name} và ${moves[1].full_name}`
+          : `Đã chuyển ${moves[0].full_name} từ ${moves[0].from} sang ${moves[0].to}`;
+      });
+      return send(res,200,{message,item:allocationPlan(db,planCode)});
+    }
     allocationMatch = path.match(/^\/api\/allocation-plans\/([A-Za-z0-9_-]+)\/confirm$/);
     if (method === 'POST' && allocationMatch) {
       mustBeManager(user);
@@ -605,23 +654,24 @@ export async function handleAPI(db, config, req, res) {
         if (!plan) bad('Không tìm thấy phương án phân phòng',404);
         if (plan.status !== 'DU_KIEN') bad('Chỉ xác nhận phương án đang ở trạng thái Dự kiến');
         const details = db.prepare(`SELECT d.*, a.student_code, a.status AS application_status,
-              a.room_type_code, s.gender, r.room_type_code AS actual_room_type,
-              be.room_code, be.status AS bed_status, r.status AS room_status, b.status AS      building_status
-            FROM allocation_details d
-            JOIN applications a ON a.code=d.application_code
-            JOIN students s ON s.code=a.student_code
-            JOIN beds be ON be.code=d.bed_code
-            JOIN rooms r ON r.code=be.room_code
-            JOIN buildings b ON b.code=r.building_code
-            WHERE d.plan_code=? AND d.status='DA_XEP_DU_KIEN'
-            ORDER BY d.id`).all(planCode);
+            a.room_type_code, s.gender, r.room_type_code AS actual_room_type,
+            be.room_code, be.status AS bed_status, r.status AS room_status, b.status AS building_status
+          FROM allocation_details d
+          JOIN applications a ON a.code=d.application_code
+          JOIN students s ON s.code=a.student_code
+          JOIN beds be ON be.code=d.bed_code
+          JOIN rooms r ON r.code=be.room_code
+          JOIN buildings b ON b.code=r.building_code
+          WHERE d.plan_code=? AND d.status='DA_XEP_DU_KIEN'
+          ORDER BY d.id`).all(planCode);
         if (!details.length) bad('Phương án không có dòng hợp lệ để xác nhận');
         // Đọc lại sau mỗi hợp đồng: người đầu tiên vào phòng trống quyết định giới tính của phòng.
         const roomGender = db.prepare('SELECT gender, can_lend FROM room_gender WHERE room_code=?');
         for (const item of details) {
           if (item.application_status !== 'DAT') bad(`Hồ sơ ${item.application_code} không còn ở trạng thái Đạt`,409);
           if (item.bed_status !== 'TRONG') bad(`Giường ${item.bed_code} không còn trống`,409);
-          if (item.room_status !== 'BINH_THUONG' || item.building_status !== 'HOAT_DONG') bad(`Phòng ${item.room_code} không còn hoạt động`,409);
+          if (item.room_status !== 'BINH_THUONG' || item.building_status !== 'HOAT_DONG')
+            bad(`Phòng ${item.room_code} không còn hoạt động`,409);
           if (item.room_type_code !== item.actual_room_type) bad(`Giường ${item.bed_code} sai loại phòng`,409);
           const room = roomGender.get(item.room_code);
           if (item.gender !== room.gender && !room.can_lend) bad(`Giường ${item.bed_code} sai giới tính phòng`,409);

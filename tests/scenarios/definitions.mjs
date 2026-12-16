@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { balancedGreedy, checkFeasibility, runAllocation, similarity } from '../../server/src/allocation-engine.js';
+import { balancedGreedy, checkFeasibility, evaluatePlan, runAllocation, similarity } from '../../server/src/allocation-engine.js';
 import { loadAllocationInput } from '../../server/src/allocation-data.js';
 import { seedAllocationDemoData } from '../../server/src/db.js';
 import { ROUND, auditPlan, buildDatabase, readDataset } from '../../experiments/lib.mjs';
@@ -94,6 +94,43 @@ async function largeScale(name, total) {
   } finally { db.close(); fs.rmSync(directory, { recursive: true, force: true }); }
 }
 
+/** Cho ALG001 (nữ) đang ở giường B9-102-1 theo một đợt cũ. */
+const occupyOldRoom = db => db.exec(`INSERT INTO registration_rounds(code,title,semester,academic_year,opens_at,closes_at,quota,allowed_group,status)
+    VALUES('R-CU','Đợt cũ',1,'2025-2026','2025-01-01','2025-01-02',5,'TAT_CA','DA_DONG');
+  INSERT INTO applications(code,student_code,round_code,room_type_code,submitted_at,status) VALUES('HS-CU','ALG001','R-CU','P8','2025-01-01','DAT');
+  INSERT INTO dorm_contracts(code,application_code,student_code,bed_code,status,created_by,created_at)
+    SELECT 'HD-CU','HS-CU','ALG001','B9-102-1','CON_HIEU_LUC',id,'2025-01-01' FROM accounts WHERE role='MANAGER';
+  UPDATE beds SET status='DANG_O' WHERE code='B9-102-1'`);
+/** Tạo sẵn một phương án dự kiến của đợt demo để thử chuyển phòng. */
+const withBoard = (action, prepare = () => {}) => withSystem(async system => {
+  prepare(system.db);
+  const { db, api, generate } = system;
+  const { code } = created(await generate());
+  const plan = () => ({ code, details: db.prepare(`SELECT d.*, a.student_code, a.room_type_code, s.gender FROM allocation_details d JOIN applications a ON a.code=d.application_code
+    JOIN students s ON s.code=a.student_code WHERE d.plan_code=? ORDER BY a.code`).all(code), ...db.prepare('SELECT * FROM allocation_plans WHERE code=?').get(code) });
+  const move = body => api('POST', `/api/allocation-plans/${code}/move`, body);
+  return action({ ...system, plan, move,
+    pick: (p, test) => p.details.find(test),
+    freeRoom: (p, gender, type) => db.prepare(`SELECT r.code, t.capacity c FROM rooms r JOIN room_types t ON t.code=r.room_type_code WHERE t.code=?`).all(type)
+      .find(r => { const list = p.details.filter(x => x.room_code === r.code); return list.length && list.length < r.c && list[0].gender === gender; }).code,
+    /** Phải bị từ chối với lý do khớp pattern và không thay đổi gì. */
+    refused: async (body, pattern) => {
+      const before = JSON.stringify(plan()), r = await move(body);
+      assert.equal(r.status, 409, `đáng lẽ bị từ chối: ${JSON.stringify(r.data).slice(0, 200)}`);
+      assert.match(r.data.error, pattern);
+      assert.equal(JSON.stringify(plan()), before, 'phương án bị thay đổi');
+      return r.data.error;
+    } });
+});
+/** Điểm đã lưu phải khớp với khi chấm lại toàn bộ từ đầu. */
+function checkScores(db, plan) {
+  const input = loadAllocationInput(db, db.prepare('SELECT * FROM registration_rounds WHERE code=?').get(DEMO));
+  const assignments = plan.details.map(x => ({ application: input.eligible.find(a => a.code === x.application_code), bed: input.beds.find(b => b.code === x.bed_code) }));
+  const again = evaluatePlan({ assignments, beds: input.beds, residents: input.residents });
+  near(plan.plan_score, again.score.planScore, 'điểm phương án');
+  again.assignments.forEach((x, i) => assert.ok(Math.abs((x.compatibilityScore ?? -1) - (plan.details[i].compatibility_score ?? -1)) < 1e-6, 'điểm cá nhân'));
+}
+
 // ================================================================ KỊCH BẢN
 export const GROUPS = {
   A: 'Xếp đủ chỗ và chia đều',
@@ -103,7 +140,8 @@ export const GROUPS = {
   E: 'Độ tương đồng và tối ưu',
   F: 'Tính ổn định',
   G: 'Chạy trên CSDL và API thật',
-  H: 'Quy mô lớn và ngẫu nhiên'
+  H: 'Quy mô lớn và ngẫu nhiên',
+  I: 'Chuyển phòng thủ công (kéo thả)'
 };
 
 export const SCENARIOS = [
@@ -600,5 +638,144 @@ export const SCENARIOS = [
   { id: 'H2', title: '500 sinh viên', input: 'Bộ dữ liệu experiments/data/kb1-500: 543 giường, 58 người đang ở',
     expected: 'Đủ 500 người, 0 vi phạm, dưới 5 giây', run: () => largeScale('kb1-500', 500) },
   { id: 'H3', title: '1.000 sinh viên', input: 'Bộ dữ liệu experiments/data/kb2-1000: 1.073 giường, 51 người đang ở',
-    expected: 'Đủ 1.000 người, 0 vi phạm, dưới 5 giây', run: () => largeScale('kb2-1000', 1000) }
+    expected: 'Đủ 1.000 người, 0 vi phạm, dưới 5 giây', run: () => largeScale('kb2-1000', 1000) },
+
+  // ---------------------------------------------------------------- I
+  { id: 'I1', title: 'Chuyển sang phòng còn chỗ',
+    input: 'Phương án demo; kéo 1 nam P6 sang phòng P6 nam khác còn giường trống',
+    expected: 'Chuyển được; sinh viên có giường mới, điểm được tính lại, chưa giữ giường nào',
+    run: () => withBoard(async ({ plan, move, pick, freeRoom, count, db }) => {
+      const to = freeRoom(plan(), 'NAM', 'P6'), student = pick(plan(), x => x.gender === 'NAM' && x.room_type_code === 'P6' && x.room_code !== to);
+      const r = await move({ application_code: student.application_code, room_code: to });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      const moved = r.data.item.details.find(x => x.id === student.id);
+      assert.deepEqual([moved.room_code, moved.bed_code.startsWith(`${to}-`)], [to, true]);
+      checkScores(db, r.data.item);
+      assert.equal(count("beds WHERE status<>'TRONG'"), 0);
+      return r.data.message;
+    }) },
+  { id: 'I2', title: 'Hoán đổi hai sinh viên khi cả hai phòng đều đầy',
+    input: 'Hai phòng P8 nam đều 8/8; thả một sinh viên lên một sinh viên ở phòng kia',
+    expected: 'Hai người đổi giường cho nhau, hai phòng vẫn 8/8',
+    run: () => withBoard(async ({ plan, move, pick, db }) => {
+      const a = pick(plan(), x => x.room_code === 'B5-101'), b = pick(plan(), x => x.room_code === 'B6-101');
+      const r = await move({ application_code: a.application_code, swap_with: b.application_code });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      const bedOf = x => r.data.item.details.find(y => y.id === x.id).bed_code;
+      assert.deepEqual([bedOf(a), bedOf(b)], [b.bed_code, a.bed_code]);
+      for (const code of ['B5-101', 'B6-101']) assert.equal(r.data.item.details.filter(x => x.room_code === code).length, 8);
+      checkScores(db, r.data.item);
+      return r.data.message;
+    }) },
+  { id: 'I3', title: 'Sai loại phòng',
+    input: 'Kéo 1 nam đăng ký P8 sang phòng P6 nam còn chỗ',
+    expected: 'Không cho chuyển, báo sai loại phòng; phương án giữ nguyên',
+    run: () => withBoard(async ({ plan, refused, pick, freeRoom }) =>
+      refused({ application_code: pick(plan(), x => x.gender === 'NAM' && x.room_type_code === 'P8').application_code, room_code: freeRoom(plan(), 'NAM', 'P6') }, /sai loại phòng/)) },
+  { id: 'I4', title: 'Sai giới tính, kể cả khi hoán đổi',
+    input: 'Kéo 1 nữ P6 sang phòng P6 đang xếp nam còn chỗ; rồi thả 1 nữ P8 lên 1 nam P8',
+    expected: 'Cả hai lần không cho chuyển, báo sai giới tính; phương án giữ nguyên',
+    run: () => withBoard(async ({ plan, refused, pick, freeRoom }) => {
+      const female = type => pick(plan(), x => x.gender === 'NU' && x.room_type_code === type).application_code;
+      await refused({ application_code: female('P8'), swap_with: pick(plan(), x => x.gender === 'NAM' && x.room_type_code === 'P8').application_code }, /sai giới tính/);
+      return refused({ application_code: female('P6'), room_code: freeRoom(plan(), 'NAM', 'P6') }, /sai giới tính/);
+    }) },
+  { id: 'I5', title: 'Phòng đã đủ người',
+    input: 'Kéo 1 nam P8 từ B5-101 thả vào phòng B6-101 đang 8/8 (không thả lên sinh viên nào)',
+    expected: 'Không cho chuyển, gợi ý hoán đổi; phương án giữ nguyên',
+    run: () => withBoard(async ({ plan, refused, pick }) =>
+      refused({ application_code: pick(plan(), x => x.room_code === 'B5-101').application_code, room_code: 'B6-101' }, /đã đủ người/)) },
+  { id: 'I11', title: 'Phòng 7/8 người nhưng giường còn lại đang bảo trì',
+    input: 'Giường B6-101-5 bảo trì, thêm phòng P8 B6-102; kéo 1 nam P8 từ phòng khác vào B6-101 đang 7/8',
+    expected: 'Không cho chuyển, báo rõ giường số 5 đang bảo trì; vẫn hoán đổi được',
+    run: () => withBoard(async ({ plan, move, refused, pick, api }) => {
+      const inside = plan().details.filter(x => x.room_code === 'B6-101');
+      assert.equal(inside.length, 7);
+      const board = (await api('GET', `/api/allocation-plans/${plan().code}/board`)).data.items.find(x => x.room_code === 'B6-101');
+      assert.deepEqual([board.free_beds, board.maintenance_beds], [7, '5']);
+      const a = pick(plan(), x => x.gender === 'NAM' && x.room_type_code === 'P8' && x.room_code !== 'B6-101');
+      const message = await refused({ application_code: a.application_code, room_code: 'B6-101' }, /giường số 5 đang bảo trì/);
+      assert.equal((await move({ application_code: a.application_code, swap_with: inside[0].application_code })).status, 200);
+      return message;
+    }, db => {
+      db.exec("UPDATE beds SET status='BAO_TRI' WHERE code='B6-101-5'; INSERT INTO rooms(code,building_code,room_type_code,floor) VALUES('B6-102','B6','P8',1)");
+      db.prepare("INSERT INTO beds(code,room_code,bed_number) VALUES('B6-102-1','B6-102',1)").run();
+    }) },
+  { id: 'I6', title: 'Chuyển vào phòng trống của tòa khác giới',
+    input: 'Thêm phòng P6 trống B9-103 ở tòa nữ. Kéo 1 nam vào khi phòng khóa theo tòa, rồi khi phòng dùng chung; sau đó kéo 1 nữ vào',
+    expected: 'Phòng khóa: không cho. Dùng chung: được, và từ đó phòng thành phòng nam nên nữ không vào được',
+    run: () => withBoard(async ({ db, plan, move, refused, pick }) => {
+      db.exec("INSERT INTO rooms(code,building_code,room_type_code,floor,is_shared) VALUES('B9-103','B9','P6',1,0)");
+      for (let i = 1; i <= 6; i += 1) db.prepare("INSERT INTO beds(code,room_code,bed_number) VALUES(?,'B9-103',?)").run(`B9-103-${i}`, i);
+      const someone = gender => pick(plan(), x => x.gender === gender && x.room_type_code === 'P6').application_code;
+      await refused({ application_code: someone('NAM'), room_code: 'B9-103' }, /chỉ dành cho nữ theo tòa/);
+      db.exec("UPDATE rooms SET is_shared=1 WHERE code='B9-103'");
+      const r = await move({ application_code: someone('NAM'), room_code: 'B9-103' });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      assert.deepEqual(r.data.item.trace.borrowed, [{ room_code: 'B9-103', room_type_code: 'P6', from: 'NU', to: 'NAM' }]);
+      await refused({ application_code: someone('NU'), room_code: 'B9-103' }, /đang dành cho nam/);
+      return 'Khóa: từ chối; dùng chung: chuyển được; nữ vào sau: từ chối';
+    }) },
+  { id: 'I7', title: 'Phòng đã có người ở từ trước',
+    input: 'ALG001 (nữ) đang ở B9-102 theo đợt cũ; kéo 1 nam P8, rồi 1 nữ P8 vào phòng này',
+    expected: 'Nam: không cho. Nữ: được nếu còn giường, và người đang ở giữ nguyên',
+    run: () => withBoard(async ({ api, plan, move, refused, pick }) => {
+      const board = (await api('GET', `/api/allocation-plans/${plan().code}/board`)).data.items.find(x => x.room_code === 'B9-102');
+      assert.deepEqual(board.residents.map(x => x.student_code), ['ALG001']);
+      await refused({ application_code: pick(plan(), x => x.gender === 'NAM' && x.room_type_code === 'P8').application_code, room_code: 'B9-102' }, /dành cho nữ/);
+      const a = pick(plan(), x => x.room_code === 'B13-102'), b = pick(plan(), x => x.room_code === 'B9-102');
+      const r = await move({ application_code: a.application_code, swap_with: b.application_code });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      assert.notEqual(r.data.item.details.find(x => x.id === a.id).bed_code, 'B9-102-1');
+      return `Nam: từ chối; nữ: ${r.data.message}`;
+    }, occupyOldRoom) },
+  { id: 'I8', title: 'Chỉ chỉnh được phương án dự kiến, và chỉ cán bộ được chỉnh',
+    input: 'Gọi chuyển phòng bằng tài khoản sinh viên; rồi xác nhận phương án và chuyển tiếp',
+    expected: 'Lần lượt 403 và 409',
+    run: () => withBoard(async ({ plan, move, confirm, login, request, pick }) => {
+      const body = { application_code: pick(plan(), x => x.room_code === 'B5-101').application_code, swap_with: pick(plan(), x => x.room_code === 'B6-101').application_code };
+      const student = await request('POST', `/api/allocation-plans/${plan().code}/move`, body, await login('sv01@ktx.local', 'Sinhvien@123456'));
+      assert.equal((await confirm(plan().code)).status, 200);
+      const late = await move(body);
+      assert.deepEqual([student.status, late.status], [403, 409]);
+      return `Sinh viên: ${student.status}; sau xác nhận: ${late.status} "${late.data.error}"`;
+    }) },
+  { id: 'I9', title: 'Xác nhận sau khi chỉnh tay',
+    input: 'Hoán đổi 2 sinh viên và chuyển 1 sinh viên, rồi xác nhận',
+    expected: '98 hợp đồng đúng theo giường sau khi chỉnh, 0 vi phạm',
+    run: () => withBoard(async ({ db, plan, move, confirm, pick, freeRoom }) => {
+      const beds = db.prepare('SELECT code,room_code,status FROM beds').all();
+      assert.equal((await move({ application_code: pick(plan(), x => x.room_code === 'B5-201').application_code, swap_with: pick(plan(), x => x.room_code === 'B6-201').application_code })).status, 200);
+      const to = freeRoom(plan(), 'NAM', 'P6');
+      assert.equal((await move({ application_code: pick(plan(), x => x.gender === 'NAM' && x.room_type_code === 'P6' && x.room_code !== to).application_code, room_code: to })).status, 200);
+      const wanted = plan().details.map(x => `${x.application_code}:${x.bed_code}`).sort();
+      assert.equal((await confirm(plan().code)).status, 200);
+      assert.deepEqual(db.prepare('SELECT application_code a, bed_code b FROM dorm_contracts').all().map(x => `${x.a}:${x.b}`).sort(), wanted);
+      const audit = auditPlan(db, plan().code, beds, DEMO);
+      assert.ok(Object.values(audit).every(n => n === 0), JSON.stringify(audit));
+      return `${wanted.length} hợp đồng khớp, 0 vi phạm`;
+    }) },
+  { id: 'I10', title: '300 thao tác kéo thả ngẫu nhiên',
+    input: 'Thêm 1 phòng P6 trống dùng chung; 300 lần chuyển hoặc hoán đổi ngẫu nhiên, đúng lẫn sai',
+    expected: 'Sau mỗi lần, phương án vẫn đủ 98 người, 0 vi phạm; lần bị từ chối không đổi gì; điểm luôn khớp khi tính lại',
+    run: () => withBoard(async ({ db, plan, move }) => {
+      db.exec("INSERT INTO rooms(code,building_code,room_type_code,floor) VALUES('B9-103','B9','P6',1)");
+      for (let i = 1; i <= 6; i += 1) db.prepare("INSERT INTO beds(code,room_code,bed_number) VALUES(?,'B9-103',?)").run(`B9-103-${i}`, i);
+      const beds = db.prepare('SELECT code,room_code,status FROM beds').all(), rooms = [...new Set(beds.map(x => x.room_code))], roll = dice(5);
+      const state = () => JSON.stringify(plan().details.map(x => [x.application_code, x.bed_code]));
+      let done = 0, denied = 0;
+      for (let i = 0; i < 300; i += 1) {
+        const before = state(), list = plan().details, a = list[roll(list.length)];
+        // Một nửa số lần chọn đích cùng loại phòng, để có đủ cả lần đúng lẫn lần sai.
+        const similar = roll(2), others = similar ? list.filter(x => x.room_type_code === a.room_type_code) : list;
+        const targets = similar ? rooms.filter(code => code.startsWith('B9-103') || others.some(x => x.room_code === code)) : rooms;
+        const r = await move({ application_code: a.application_code, ...(roll(2) ? { swap_with: others[roll(others.length)].application_code } : { room_code: targets[roll(targets.length)] }) });
+        assert.ok([200, 409].includes(r.status), `lần ${i}: ${r.status} ${JSON.stringify(r.data)}`);
+        if (r.status === 200) { done += 1; assert.notEqual(state(), before); checkScores(db, plan()); } else { denied += 1; assert.equal(state(), before); }
+        const audit = auditPlan(db, plan().code, beds, DEMO);
+        assert.ok(Object.values(audit).every(n => n === 0), `lần ${i}: ${JSON.stringify(audit)}`);
+      }
+      assert.ok(done > 20 && denied > 20, `chỉ ${done} lần được, ${denied} lần từ chối`);
+      return `${done} lần chuyển được, ${denied} lần từ chối, 0 vi phạm`;
+    }) }
 ];

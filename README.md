@@ -77,6 +77,8 @@ Balanced Greedy + Simulated Annealing, theo proposal của dự án.
 | `server/db/migrations/007_catalog.sql` | Trường/khoa, 68 ngành, 3.321 xã phường; mã danh mục của sinh viên |
 | `server/src/allocation-data.js` | Toàn bộ câu SELECT đầu vào, tra tên → mã cho hồ sơ cũ chưa có mã |
 | `server/src/allocation-engine.js` | Thuật toán, hàm thuần, không đụng CSDL |
+| `server/src/allocation-move.js` | Chuyển phòng thủ công: kiểm tra ràng buộc cứng, hoán đổi, tính lại điểm |
+| `src/pages/AllocationBoard.jsx` | Bảng kéo thả trên trang Phân phòng |
 | `server/src/api.js` | Lưu phương án *Dự kiến*, xác nhận trong một giao dịch |
 | `scripts/try-allocation.mjs` | Chạy thử trên CSDL thật, chỉ đọc |
 
@@ -89,11 +91,14 @@ Balanced Greedy + Simulated Annealing, theo proposal của dự án.
 
 | Tiêu chí | Trọng số | Cột |
 | --- | --- | --- |
-| Cùng tỉnh | 0,25 | `province_code` |
-| Cùng vùng | 0,10 | suy ra từ tỉnh |
-| Cùng trường/khoa | 0,20 | `school_code` |
-| Cùng ngành | 0,30 | `program_code` (chương trình chuẩn và tiên tiến là hai ngành khác nhau) |
-| Cùng khóa | 0,15 | `cohort` |
+| Cùng tỉnh | 0,28 | `province_code` |
+| Cùng xã/phường | 0,08 | `commune_code` |
+| Cùng vùng | 0,12 | suy ra từ tỉnh |
+| Cùng trường/khoa | 0,16 | `school_code` |
+| Cùng ngành | 0,24 | `program_code` (chương trình chuẩn và tiên tiến là hai ngành khác nhau) |
+| Cùng khóa | 0,12 | `cohort` |
+
+**Chuyển phòng thủ công.** Khi phương án còn *Dự kiến*, cán bộ kéo sinh viên vào chỗ trống để chuyển, hoặc thả lên sinh viên khác để hoán đổi. Server từ chối nếu sai giới tính, sai loại phòng, phòng đã đủ hoặc không hoạt động. Mỗi lần chuyển được lưu vào `trace.manual_changes` và nhật ký thao tác.
 
 Thiếu dữ liệu ở tiêu chí nào thì bỏ tiêu chí đó khỏi cặp. Trọng số sửa ở `CRITERIA`, tham số SA sửa ở `DEFAULTS`. Cùng dữ liệu, tham số và *Mã lần chạy* luôn cho cùng kết quả.
 
@@ -160,4 +165,4 @@ app-local/
 
 `npm test`: 41 test, tất cả đạt.
 
-`npm run test:scenarios` chạy 40 kịch bản của thuật toán phân phòng và ghi kết quả vào `docs/KICH-BAN-TEST.md`.
+`npm run test:scenarios` chạy 55 kịch bản của thuật toán phân phòng và ghi kết quả vào `docs/KICH-BAN-TEST.md`.

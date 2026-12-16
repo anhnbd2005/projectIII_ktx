@@ -17,3 +17,26 @@
 .login-card .eyebrow{font-family:"Be Vietnam Pro","Segoe UI",Arial,sans-serif;font-size:12px;line-height:1.5;letter-spacing:.02em;text-transform:none;font-weight:700}
 .login-audiences{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:23px}.login-audiences button{min-height:48px;border:1px solid #d9dde1;background:#fff;color:#5d636b;border-radius:5px;padding:7px 8px;font:600 11px/1.35 Arial,"Segoe UI",sans-serif;cursor:pointer}.login-audiences button:hover{border-color:#b6bbc1;background:#fafafa}.login-audiences button.active{border-color:var(--hust-red);background:var(--hust-red-soft);color:var(--hust-red);box-shadow:inset 0 0 0 1px var(--hust-red)}.field-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media(max-width:600px){.login-audiences{grid-template-columns:1fr}.login-audiences button{min-height:40px}}
+
+/* Bảng kéo thả chuyển phòng */
+.room-board{display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:13px;align-items:start;max-height:75vh;overflow-y:auto;padding:2px}
+.room-board.is-busy{opacity:.65;pointer-events:none}
+.room-drop{border:1px solid var(--line);border-radius:5px;background:#f8f9fa;padding:11px;min-width:0}
+.room-drop header{display:flex;justify-content:space-between;gap:8px;margin-bottom:9px;font-size:13px}
+.room-drop header>div:last-child{text-align:right}
+.room-drop small{display:block;color:var(--muted);font-size:10.5px;line-height:1.5;margin-top:2px}
+.room-drop ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.room-drop li{font-size:12px;border-radius:4px;padding:8px 10px}
+.room-drop .error-box{margin:0 0 9px;line-height:1.5}
+.room-drop.can-drop{border-color:#1b8065;background:#f1faf6}
+.room-drop.no-drop{opacity:.5}
+.room-drop.is-over{outline:2px solid currentColor;outline-offset:-1px}
+.room-drop.can-drop.is-over{color:#1b8065}.room-drop.no-drop.is-over{color:#b15053}.room-drop.is-over>*{color:var(--ink)}
+.student-card{position:relative;background:var(--surface);border:1px solid var(--line);cursor:grab;padding-right:52px!important}
+.student-card:hover{border-color:#b9a0a4}.student-card:active{cursor:grabbing}
+.student-card>span{position:absolute;right:9px;top:8px;font-size:10.5px;color:var(--muted)}
+.student-card.is-dragged{opacity:.35}.student-card.is-over{border-color:var(--hust-red);box-shadow:0 0 0 2px rgba(157,23,38,.18)}
+.student-card.is-match{border-color:var(--hust-red);background:var(--hust-red-soft)}
+.room-drop .resident{background:#eceef1;color:var(--muted)}
+.room-drop .free-slot{border:1px dashed #b8bec6;color:var(--muted);text-align:center}
+.manual-changes{margin:0 0 15px;font-size:12px}.manual-changes summary{cursor:pointer;color:var(--hust-red);font-weight:650}.manual-changes ol{margin:8px 0 0;padding-left:20px;line-height:1.8;color:var(--muted)}

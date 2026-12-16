@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, dateTime, label } from '../api.js';
 import { Button, ErrorBanner, Field, Hint, Panel, Section, Table, Tag } from '../components/UI.jsx';
 import { useResources } from '../hooks.js';
+import { AllocationBoard } from './AllocationBoard.jsx';
 
 const score = value => Number(value || 0).toLocaleString('vi-VN', {maximumFractionDigits: 4});
 
@@ -98,11 +99,13 @@ export function AllocationPage({notify}) {
         <div className="segment-grid">{trace?.segments?.map(segment=><div className="segment-card" key={segment.key}><strong>{segment.key.replace('::',' · ')}</strong><span>{segment.students} sinh viên · {segment.beds} giường</span>{segment.note?<small>Điểm: {score(segment.best_score)} · {segment.note}</small>:segment.best_score!==undefined?<small>Điểm tốt nhất: {score(segment.best_score)} · {segment.starts.length} phương án thử</small>:<small>{segment.result}</small>}{!segment.note&&!!segment.starts?.length&&<details><summary>Xem chi tiết tối ưu</summary><div className="start-list">{segment.starts.map(item=><span key={item.start}>Lần {item.start}: {item.initial_score!==undefined?<>{score(item.initial_score)} → </>:null}<b>{score(item.score)}</b>{item.attempted_moves!==undefined?` · chấp nhận ${item.accepted_moves}/${item.attempted_moves} điều chỉnh`:''}</span>)}</div></details>}</div>)}</div>
       </Panel>
 
-      {!!trace?.rooms?.length&&<Panel title="4. Sử dụng phòng và mức tương đồng" subtitle="Tính cả người đang ở sẵn trong phòng.">
-        <Table headers={['Phòng','Dành cho','Số người','Lấp đầy','Tỉnh thành','Xã/Phường','Vùng','Trường/khoa','Ngành','Khóa','Điểm phòng']}>{trace.rooms.map(room=><tr key={room.room_code}><td><strong>{room.room_code}</strong><small className="subcell">{room.room_type_code}</small></td><td>{room.gender?label(room.gender):'—'}{borrowed.has(room.room_code)&&<small className="subcell">Phòng mượn từ tòa {label(borrowed.get(room.room_code)).toLowerCase()}</small>}</td><td>{room.occupied_before+room.assigned_students}/{room.capacity}</td>{['occupancy_rate','province_similarity','commune_similarity','region_similarity','school_similarity','program_similarity','cohort_similarity'].map(key=><td key={key}>{percent(room[key])}</td>)}<td>{room.room_similarity_score==null?'—':score(room.room_similarity_score)}</td></tr>)}</Table>
+      {plan.status==='DU_KIEN'&&<AllocationBoard plan={plan} onChange={setPlan} notify={notify}/>}
+
+      {!!trace?.rooms?.length&&<Panel title="5. Sử dụng phòng và mức tương đồng" subtitle="Tính cả người đang ở sẵn trong phòng.">
+        <Table headers={['Phòng','Dành cho','Số người','Lấp đầy','Tỉnh','Xã','Vùng','Trường/khoa','Ngành','Khóa','Điểm phòng']}>{trace.rooms.map(room=><tr key={room.room_code}><td><strong>{room.room_code}</strong><small className="subcell">{room.room_type_code}</small></td><td>{room.gender?label(room.gender):'—'}{borrowed.has(room.room_code)&&<small className="subcell">Phòng mượn từ tòa {label(borrowed.get(room.room_code)).toLowerCase()}</small>}</td><td>{room.occupied_before+room.assigned_students}/{room.capacity}</td>{['occupancy_rate','province_similarity','commune_similarity','region_similarity','school_similarity','program_similarity','cohort_similarity'].map(key=><td key={key}>{percent(room[key])}</td>)}<td>{room.room_similarity_score==null?'—':score(room.room_similarity_score)}</td></tr>)}</Table>
       </Panel>}
 
-      <Panel title="5. Chi tiết bố trí" subtitle="Mọi hồ sơ Đạt của đợt.">
+      <Panel title="6. Chi tiết bố trí" subtitle="Mọi hồ sơ Đạt của đợt.">
         <Table headers={['STT','Sinh viên','Đặc điểm tương thích','Phòng / giường','Điểm cá nhân','Kết quả']} empty={!plan.details.length}>{plan.details.map((item,index)=><tr key={item.id}><td><strong>{index+1}</strong><small className="subcell">{dateTime(item.submitted_at)}</small></td><td><strong>{item.full_name}</strong><small className="subcell">{item.student_code} · {label(item.gender)}</small></td><td>{item.faculty}<small className="subcell">{item.program?`${item.program} · `:''}{item.cohort} · {item.hometown_province}</small></td><td>{item.bed_code?<><strong>{item.room_code}</strong><small className="subcell">{item.building_name} · {item.bed_code}</small></>:<span className="muted">Chưa có chỗ</span>}</td><td>{item.compatibility_score==null?'—':score(item.compatibility_score)}</td><td><Tag value={item.status}/>{item.unassigned_reason&&<small className="subcell">{item.unassigned_reason}</small>}</td></tr>)}</Table>
       </Panel>
     </>}

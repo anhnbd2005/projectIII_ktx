@@ -17,12 +17,15 @@ const APPLICATIONS_SQL = `
                     AND c.status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC'))
   ORDER BY a.submitted_at, a.code`;
 
-/** Q2 – Giường trống trong phòng và tòa đang hoạt động, kèm giới tính hiện tại, sức chứa và số giường đã có người của phòng. */
+/** Q2 – Giường trống trong phòng và tòa đang hoạt động, kèm giới tính hiện tại, sức chứa, số giường đã có người và
+ *  số thứ tự các giường bảo trì của phòng (chỉ để hiển thị). */
 const BEDS_SQL = `
   SELECT be.code, be.room_code, be.bed_number, be.status,
          r.room_type_code, r.floor, r.building_code, g.gender AS gender_policy, g.can_lend, rt.capacity,
          (SELECT COUNT(*) FROM beds o WHERE o.room_code = r.code
-            AND o.status IN ('GIU_CHO','DANG_O')) AS occupied_beds
+            AND o.status IN ('GIU_CHO','DANG_O')) AS occupied_beds,
+         (SELECT GROUP_CONCAT(o.bed_number, ', ') FROM beds o WHERE o.room_code = r.code
+            AND o.status = 'BAO_TRI') AS maintenance_beds
   FROM beds be
   JOIN rooms r ON r.code = be.room_code
   JOIN buildings b ON b.code = r.building_code
@@ -33,7 +36,7 @@ const BEDS_SQL = `
 
 /** Q3 – Người đang ở hoặc chờ nhận phòng, trong những phòng còn giường trống (thành viên cố định). */
 const RESIDENTS_SQL = `
-  SELECT be.room_code, s.code AS student_code, s.faculty, s.program, s.cohort, s.hometown_province,
+  SELECT be.room_code, s.code AS student_code, s.full_name, s.faculty, s.program, s.cohort, s.hometown_province,
          s.school_code, s.program_code, s.province_code, s.commune_code
   FROM dorm_contracts c
   JOIN beds be ON be.code = c.bed_code

@@ -1,6 +1,6 @@
 # Kịch bản kiểm thử thuật toán phân phòng
 
-Đạt **44/44** kịch bản.
+Đạt **55/55** kịch bản.
 
 File này do `npm run test:scenarios` ghi ra. Cột "Mong đợi" viết sẵn trong `tests/scenarios/definitions.mjs`; cột "Thực tế" lấy từ lần chạy gần nhất.
 
@@ -87,5 +87,21 @@ Ký hiệu: P6, P8, P10 là phòng 6, 8, 10 giường. Phòng có mã `M-` ở t
 | Mã | Kịch bản | Dữ liệu vào | Mong đợi | Thực tế | Kết quả |
 | --- | --- | --- | --- | --- | --- |
 | H1 | 2.000 bộ dữ liệu ngẫu nhiên, đối chiếu với vét cạn | Mỗi bộ 1–7 phòng P6 (có phòng dở dang, giường bảo trì, phòng khóa giới), 0–19 nam và 0–19 nữ | Có cách xếp hết thì thuật toán luôn xếp hết và đổi giới ít phòng nhất; không có thì từ chối | 942 bộ xếp hết, 1054 bộ từ chối đúng, 0 sai lệch | Đạt |
-| H2 | 500 sinh viên | Bộ dữ liệu experiments/data/kb1-500: 543 giường, 58 người đang ở | Đủ 500 người, 0 vi phạm, dưới 5 giây | 500/500 người, 0 vi phạm, F = 0,3790, 0,29 giây | Đạt |
+| H2 | 500 sinh viên | Bộ dữ liệu experiments/data/kb1-500: 543 giường, 58 người đang ở | Đủ 500 người, 0 vi phạm, dưới 5 giây | 500/500 người, 0 vi phạm, F = 0,3790, 0,28 giây | Đạt |
 | H3 | 1.000 sinh viên | Bộ dữ liệu experiments/data/kb2-1000: 1.073 giường, 51 người đang ở | Đủ 1.000 người, 0 vi phạm, dưới 5 giây | 1000/1000 người, 0 vi phạm, F = 0,4532, 0,59 giây | Đạt |
+
+## I. Chuyển phòng thủ công (kéo thả)
+
+| Mã | Kịch bản | Dữ liệu vào | Mong đợi | Thực tế | Kết quả |
+| --- | --- | --- | --- | --- | --- |
+| I1 | Chuyển sang phòng còn chỗ | Phương án demo; kéo 1 nam P6 sang phòng P6 nam khác còn giường trống | Chuyển được; sinh viên có giường mới, điểm được tính lại, chưa giữ giường nào | Đã chuyển Lê Đức Phúc từ B10-101 sang B5-102 | Đạt |
+| I2 | Hoán đổi hai sinh viên khi cả hai phòng đều đầy | Hai phòng P8 nam đều 8/8; thả một sinh viên lên một sinh viên ở phòng kia | Hai người đổi giường cho nhau, hai phòng vẫn 8/8 | Đã hoán đổi Nguyễn Đức Sơn và Vũ Quang Dũng | Đạt |
+| I3 | Sai loại phòng | Kéo 1 nam đăng ký P8 sang phòng P6 nam còn chỗ | Không cho chuyển, báo sai loại phòng; phương án giữ nguyên | Không chuyển được: Nguyễn Đức Sơn không vào được B5-102 (sai loại phòng: sinh viên đăng ký P8, phòng này là P6) | Đạt |
+| I4 | Sai giới tính, kể cả khi hoán đổi | Kéo 1 nữ P6 sang phòng P6 đang xếp nam còn chỗ; rồi thả 1 nữ P8 lên 1 nam P8 | Cả hai lần không cho chuyển, báo sai giới tính; phương án giữ nguyên | Không chuyển được: Đặng Thu Dung không vào được B5-102 (sai giới tính: phòng đang dành cho nam) | Đạt |
+| I5 | Phòng đã đủ người | Kéo 1 nam P8 từ B5-101 thả vào phòng B6-101 đang 8/8 (không thả lên sinh viên nào) | Không cho chuyển, gợi ý hoán đổi; phương án giữ nguyên | Không chuyển được: phòng B6-101 đã đủ người; hãy thả lên một sinh viên trong phòng để hoán đổi | Đạt |
+| I11 | Phòng 7/8 người nhưng giường còn lại đang bảo trì | Giường B6-101-5 bảo trì, thêm phòng P8 B6-102; kéo 1 nam P8 từ phòng khác vào B6-101 đang 7/8 | Không cho chuyển, báo rõ giường số 5 đang bảo trì; vẫn hoán đổi được | Không chuyển được: phòng B6-101 không còn giường dùng được (giường số 5 đang bảo trì); hãy thả lên một sinh viên trong phòng để hoán đổi | Đạt |
+| I6 | Chuyển vào phòng trống của tòa khác giới | Thêm phòng P6 trống B9-103 ở tòa nữ. Kéo 1 nam vào khi phòng khóa theo tòa, rồi khi phòng dùng chung; sau đó kéo 1 nữ vào | Phòng khóa: không cho. Dùng chung: được, và từ đó phòng thành phòng nam nên nữ không vào được | Khóa: từ chối; dùng chung: chuyển được; nữ vào sau: từ chối | Đạt |
+| I7 | Phòng đã có người ở từ trước | ALG001 (nữ) đang ở B9-102 theo đợt cũ; kéo 1 nam P8, rồi 1 nữ P8 vào phòng này | Nam: không cho. Nữ: được nếu còn giường, và người đang ở giữ nguyên | Nam: từ chối; nữ: Đã hoán đổi Hoàng Thu Quỳnh và Trần Ngọc Mai | Đạt |
+| I8 | Chỉ chỉnh được phương án dự kiến, và chỉ cán bộ được chỉnh | Gọi chuyển phòng bằng tài khoản sinh viên; rồi xác nhận phương án và chuyển tiếp | Lần lượt 403 và 409 | Sinh viên: 403; sau xác nhận: 409 "Chỉ chuyển phòng được khi phương án còn ở trạng thái Dự kiến" | Đạt |
+| I9 | Xác nhận sau khi chỉnh tay | Hoán đổi 2 sinh viên và chuyển 1 sinh viên, rồi xác nhận | 98 hợp đồng đúng theo giường sau khi chỉnh, 0 vi phạm | 98 hợp đồng khớp, 0 vi phạm | Đạt |
+| I10 | 300 thao tác kéo thả ngẫu nhiên | Thêm 1 phòng P6 trống dùng chung; 300 lần chuyển hoặc hoán đổi ngẫu nhiên, đúng lẫn sai | Sau mỗi lần, phương án vẫn đủ 98 người, 0 vi phạm; lần bị từ chối không đổi gì; điểm luôn khớp khi tính lại | 27 lần chuyển được, 273 lần từ chối, 0 vi phạm | Đạt |
