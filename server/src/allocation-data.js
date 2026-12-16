@@ -3,7 +3,7 @@
  * Dùng chung cho API (api.js) và script thử nghiệm (scripts/try-allocation.mjs).
  */
 
-/** Q1 – Hồ sơ Đạt của đợt, chưa từng có hợp đồng, sinh viên chưa ở nội trú theo đợt khác. Thứ tự FIFO. */
+/** Q1 – Hồ sơ Đạt của đợt, chưa từng có hợp đồng, sinh viên chưa ở nội trú theo đợt khác. Thứ tự chỉ để hiển thị. */
 const APPLICATIONS_SQL = `
   SELECT a.code, a.student_code, a.round_code, a.submitted_at, a.room_type_code, a.preferred_building,
          s.full_name, s.gender, s.priority_group, s.faculty, s.program, s.cohort, s.hometown_province,
@@ -17,16 +17,17 @@ const APPLICATIONS_SQL = `
                     AND c.status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC'))
   ORDER BY a.submitted_at, a.code`;
 
-/** Q2 – Giường trống trong phòng và tòa đang hoạt động, kèm sức chứa và số giường đã có người của phòng. */
+/** Q2 – Giường trống trong phòng và tòa đang hoạt động, kèm giới tính hiện tại, sức chứa và số giường đã có người của phòng. */
 const BEDS_SQL = `
   SELECT be.code, be.room_code, be.bed_number, be.status,
-         r.room_type_code, r.floor, r.building_code, b.gender_policy, rt.capacity,
+         r.room_type_code, r.floor, r.building_code, g.gender AS gender_policy, g.can_lend, rt.capacity,
          (SELECT COUNT(*) FROM beds o WHERE o.room_code = r.code
             AND o.status IN ('GIU_CHO','DANG_O')) AS occupied_beds
   FROM beds be
   JOIN rooms r ON r.code = be.room_code
   JOIN buildings b ON b.code = r.building_code
   JOIN room_types rt ON rt.code = r.room_type_code
+  JOIN room_gender g ON g.room_code = r.code
   WHERE be.status = 'TRONG' AND r.status = 'BINH_THUONG' AND b.status = 'HOAT_DONG'
   ORDER BY r.code, be.bed_number`;
 

@@ -50,7 +50,7 @@ test('group membership, one submission per round, review, supplement, audit and 
   r=await x.request('PATCH',`/api/applications/${id}/review`,{status:'DAT'},mgr);
   assert.equal(r.status,200);
   r=await x.request('GET','/api/fifo/R-UT2',undefined,mgr);
-  assert.deepEqual([...r.data.selected,...r.data.waiting].map(a=>a.code),[id]);
+  assert.deepEqual(r.data.selected.map(a=>a.code),[id]);
   assert.equal(r.data.ready_to_run,false);
   r=await x.request('PUT','/api/rounds/R-UT2',{quota:2},mgr);
   assert.equal(r.status,400,'Cannot change quota after submissions');
@@ -79,7 +79,7 @@ test('applications with identical submitted_at are both listed; approval does no
   x.db.prepare('UPDATE applications SET submitted_at=? WHERE code IN (?,?)').run(time,a.data.item.code,b.data.item.code);
   for(const id of [a.data.item.code,b.data.item.code])assert.equal((await x.request('PATCH',`/api/applications/${id}/review`,{status:'DAT'},mgr)).status,200);
   let r=await x.request('GET','/api/fifo/R-FIFO',undefined,mgr);
-  assert.deepEqual([...r.data.selected,...r.data.waiting].map(x=>x.code).sort(),[a.data.item.code,b.data.item.code].sort());
+  assert.deepEqual(r.data.selected.map(x=>x.code).sort(),[a.data.item.code,b.data.item.code].sort());
   assert.equal((await x.request('PUT','/api/rounds/R-FIFO',{status:'DA_DONG'},mgr)).status,200);
   r=await x.request('GET','/api/fifo/R-FIFO',undefined,mgr);
   assert.equal(r.data.pending_reviews,0);

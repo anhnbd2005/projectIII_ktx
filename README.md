@@ -41,7 +41,7 @@ CSDL được tạo tại `server/data/ktx.sqlite` (không đưa lên Git). Mỗ
 
 Đây là tài khoản và mật khẩu **demo**, chỉ được tạo khi `SEED_DEMO=true` (khai báo trong `.env`). Không bật dữ liệu demo khi triển khai thật.
 
-Dữ liệu mẫu (tên, quê quán… đều là giả lập) còn có đợt **`DOT-ALGO-DEMO`** (đã đóng) gồm **98 hồ sơ Đạt** của 98 sinh viên `ALG001…` (không có tài khoản đăng nhập), 5 nhà (B5, B6, B10 nam; B9, B13 nữ), 12 phòng, 96 giường, 3 loại phòng 6/8/10 người — dùng để chạy thuật toán phân phòng.
+Dữ liệu mẫu (tên, quê quán… đều là giả lập) còn có đợt **`DOT-ALGO-DEMO`** (đã đóng) gồm **98 hồ sơ Đạt** của 98 sinh viên `ALG001…` (không có tài khoản đăng nhập), 5 nhà (B5, B6, B10 nam; B9, B13 nữ), 13 phòng, 102 giường, 3 loại phòng 6/8/10 người — dùng để chạy thuật toán phân phòng.
 
 ## 4. Chức năng
 
@@ -55,7 +55,7 @@ Dữ liệu mẫu (tên, quê quán… đều là giả lập) còn có đợt *
 - **Phòng & giường:** tạo phòng (tầng không vượt số tầng của tòa), tạo giường (không vượt sức chứa, không trùng số giường); chỉ đặt tay trạng thái Trống/Bảo trì; hiển thị giường trống/sức chứa.
 - **Sinh viên:** thêm/sửa hồ sơ sinh viên và tài khoản; trường/khoa, ngành, tỉnh và xã phường chọn từ danh mục; điểm rèn luyện được để trống (tân sinh viên).
 - **Đợt đăng ký:** thời gian mở/đóng, học kỳ, chỉ tiêu, nhóm đối tượng (tất cả / UT1 / UT2 / UT3 / thường); không đổi chỉ tiêu khi đã có hồ sơ; không mở lại đợt đã đóng.
-- **Xét duyệt hồ sơ:** Đạt / Không đạt / Chờ bổ sung (kèm lý do); xem danh sách hồ sơ theo thứ tự nộp của từng đợt và trạng thái sẵn sàng phân phòng (đợt đã đóng, không còn hồ sơ chờ duyệt).
+- **Xét duyệt hồ sơ:** Đạt / Không đạt / Chờ bổ sung (kèm lý do); xem danh sách hồ sơ Đạt của từng đợt và trạng thái sẵn sàng phân phòng (đợt đã đóng, không còn hồ sơ chờ duyệt, đủ chỗ cho mọi hồ sơ).
 - **Phân phòng:** giao diện tạo phương án *Dự kiến* (gọi thuật toán), xem kết quả từng sinh viên, xác nhận phương án, hủy hợp đồng khi sinh viên không nhận phòng (`POST /api/contracts/:code/cancel`).
 - **Nhật ký thao tác:** ghi lại các thao tác quan trọng (tạo/sửa dữ liệu, xét duyệt, tạo/xác nhận phương án, hủy hợp đồng…) kèm người thực hiện.
 
@@ -80,11 +80,11 @@ Balanced Greedy + Simulated Annealing, theo proposal của dự án.
 | `server/src/api.js` | Lưu phương án *Dự kiến*, xác nhận trong một giao dịch |
 | `scripts/try-allocation.mjs` | Chạy thử trên CSDL thật, chỉ đọc |
 
-1. **Chọn hồ sơ:** theo thứ tự nộp, trong giới hạn chỉ tiêu và số giường; phần còn lại vào danh sách chờ.
-2. **Tách nhóm** theo giới tính × loại phòng.
+1. **Kiểm tra đủ chỗ:** mọi hồ sơ Đạt đều phải được xếp, không có danh sách chờ. Không đủ chỗ thì dừng và báo cần thêm bao nhiêu phòng. Thời gian nộp không ảnh hưởng kết quả.
+2. **Gán giới tính phòng trống và tách nhóm** theo giới tính × loại phòng. Mỗi giới ở tòa của mình; chỉ khi thiếu mới dùng phòng trống dùng chung (`rooms.is_shared = 1`) của giới kia, với số phòng ít nhất.
 3. **Phương án đầu:** lấp phòng đã có người trước (ít giường trống nhất trước), mở ít phòng mới nhất và chia đều, rồi chọn người bằng Balanced Greedy.
 4. **Đánh giá:** `F = SimScore − λ1·Var(tỉ lệ lấp đầy)`. SimScore là trung bình điểm các phòng, tính cả người đang ở sẵn.
-5. **Tối ưu:** SA hoán đổi hai sinh viên khác phòng; chạy `starts` lần, giữ lần tốt nhất. Nhiệt độ chia cho số phòng của nhóm.
+5. **Tối ưu:** SA hoán đổi hai sinh viên khác phòng; chạy `starts` lần, giữ lần tốt nhất. Nhiệt độ chia cho số phòng của nhóm. Dừng sớm sau K chu kỳ không cải thiện, chỉ đếm từ nửa sau của quá trình làm nguội.
 6. **Kiểm tra** ràng buộc cứng, phân giường, thống kê.
 
 | Tiêu chí | Trọng số | Cột |
@@ -126,8 +126,9 @@ Cấu trúc bảng nằm trong `server/db/migrations/`, mỗi file chạy **mộ
 | `005_contract_active_bed.sql` | Mỗi giường tối đa một hợp đồng đang hiệu lực |
 | `006_allocation_reference.sql` | Vùng, tỉnh thành, tên tỉnh cũ; ngành học của sinh viên |
 | `007_catalog.sql` | Trường/khoa, ngành, xã phường; liên kết sinh viên với danh mục |
+| `008_shared_rooms.sql` | Phòng trống dùng chung cho nam và nữ; giới tính hiện tại của phòng |
 
-**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `008_....sql`, chạy `npm run db:migrate` và `npm test`.
+**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `009_....sql`, chạy `npm run db:migrate` và `npm test`.
 
 ## 8. Cấu trúc thư mục
 
@@ -139,7 +140,7 @@ app-local/
 │   ├── components/UI.jsx     # Thành phần giao diện dùng chung
 │   └── pages/                # AdminBasics, Applications, Allocation, Operations
 ├── server/
-│   ├── db/migrations/        # 001 → 007
+│   ├── db/migrations/        # 001 → 008
 │   ├── scripts/              # init, seed, backup, status, check
 │   └── src/
 │       ├── index.js          # HTTP server
@@ -157,4 +158,4 @@ app-local/
 
 ## 9. Trạng thái test
 
-`npm test`: 36 test, tất cả đạt.
+`npm test`: 41 test, tất cả đạt.

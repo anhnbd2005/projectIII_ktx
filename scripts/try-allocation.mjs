@@ -3,7 +3,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { config } from '../server/src/config.js';
 import { loadAllocationInput } from '../server/src/allocation-data.js';
-import { runAllocation, selectApplications } from '../server/src/allocation-engine.js';
+import { checkFeasibility, runAllocation } from '../server/src/allocation-engine.js';
 
 const [roundCode = 'DOT-ALGO-DEMO', seed = 'THU-NGHIEM', starts = '8', iterations = '2000'] = process.argv.slice(2);
 const db = new DatabaseSync(config.dbPath, { readOnly: true });
@@ -13,24 +13,25 @@ const input = loadAllocationInput(db, round);
 db.close();
 
 const started = performance.now();
-const { selected, waiting } = selectApplications(input.eligible, input.beds, input.remainingQuota);
-const result = runAllocation({ applications: selected, beds: input.beds, residents: input.residents, seed,
+const problems = checkFeasibility(input.eligible, input.beds, input.remainingQuota);
+if (problems.length) {
+  console.log(`Chưa thể xếp hết ${input.eligible.length} sinh viên:\n  ${problems.join('\n  ')}`);
+  process.exit(1);
+}
+const result = runAllocation({ applications: input.eligible, beds: input.beds, residents: input.residents, seed,
   config: { starts: Number(starts), iterations: Number(iterations) } });
 const elapsed = Math.round(performance.now() - started);
 
 const round4 = value => (typeof value === 'number' ? Math.round(value * 10000) / 10000 : value);
 const rounded = row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, round4(value)]));
-const { segments, rooms, summary, validation } = result.trace;
+const { segments, borrowed, rooms, summary, validation } = result.trace;
 
 console.log(`Đợt ${roundCode} | hồ sơ ${input.eligible.length} | giường trống ${input.beds.length}`
   + ` | chỉ tiêu còn ${input.remainingQuota} | đang ở sẵn ${input.residents.length}`);
 for (const [kind, names] of Object.entries(input.unmatched)) {
   if (names.length) console.log(`Không có trong danh mục ${kind}: ${names.join(', ')}`);
 }
-if (waiting.length) {
-  console.log(`\nDanh sách chờ (${waiting.length})`);
-  for (const item of waiting) console.log(`  ${item.application.code}: ${item.reason}`);
-}
+for (const room of borrowed) console.log(`Phòng trống ${room.room_code} (${room.room_type_code}) được gán cho ${room.to}, tòa ${room.from}`);
 console.log('\nBalanced Greedy so với sau SA');
 console.table(Object.fromEntries(segments.map(s => [s.key, rounded({
   sinh_vien: s.students, phong: s.rooms, F_greedy: s.greedy_score, F_sau_SA: s.best_score })])));

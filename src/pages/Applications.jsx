@@ -46,15 +46,16 @@ export function ApplicationReviewPage({notify}) {
         {filtered.map(a=><tr key={a.code}><td><strong>{a.code}</strong><small className="subcell">{a.evidence ? 'Có minh chứng' : 'Chưa có minh chứng'}</small></td><td>{a.student_name}<small className="subcell">{a.student_code} · {label(a.priority_group)}</small></td><td>{a.round_title}<small className="subcell">{a.room_type_name}</small></td><td><TimeCell value={a.submitted_at}/></td><td><Tag value={a.status}/>{a.review_reason&&<small className="subcell">{a.review_reason}</small>}</td><td>{a.status==='CHO_DUYET'?<div className="actions"><Button variant="soft" onClick={()=>reviewForm(a,'DAT')}>Duyệt Đạt</Button><Button variant="link" onClick={()=>reviewForm(a,'CHO_BO_SUNG')}>Bổ sung</Button><Button variant="dangerLink" onClick={()=>reviewForm(a,'KHONG_DAT')}>Từ chối</Button></div>:<span className="muted">Đã xử lý</span>}</td></tr>)}
       </Table>}
     </Panel>
-    <Panel title="Danh sách xét phân phòng" subtitle="Hồ sơ được sắp xếp theo thời điểm nộp và đối chiếu với chỉ tiêu của từng đợt.">
-      <div className="filter-row"><Field label="Chọn đợt để xem FIFO"><select value={targetRound} onChange={e=>setRound(e.target.value)}>{rounds.map(x=><option key={x.code} value={x.code}>{x.title}</option>)}</select></Field></div>
+    <Panel title="Danh sách xét phân phòng" subtitle="Mọi hồ sơ Đạt đều được xếp phòng. Hệ thống kiểm tra trước chỉ tiêu và số giường.">
+      <div className="filter-row"><Field label="Chọn đợt"><select value={targetRound} onChange={e=>setRound(e.target.value)}>{rounds.map(x=><option key={x.code} value={x.code}>{x.title}</option>)}</select></Field></div>
       <ErrorBanner message={fifoError}/>
       {fifo && <>
-        <div className="fifo-info"><div><span>Hồ sơ đạt</span><strong>{fifo.approved_total}</strong></div><div><span>Chỉ tiêu</span><strong>{fifo.quota}</strong></div><div><span>Chờ xét duyệt/bổ sung</span><strong>{fifo.pending_reviews}</strong></div><div><span>Đưa vào phân phòng</span><strong>{fifo.selected.length}</strong></div><div><span>Danh sách chờ</span><strong>{fifo.waiting.length}</strong></div></div>
-        <Table headers={['STT FIFO','Mã hồ sơ','Sinh viên','Loại phòng','Nộp lúc','Kết quả chọn']} empty={!(fifo.selected.length+fifo.waiting.length)}>
-          {[...fifo.selected.map(x=>({...x,within:true})),...fifo.waiting.map(x=>({...x,within:false}))].map((a,i)=><tr key={a.code}><td><strong>{i+1}</strong></td><td>{a.code}</td><td>{a.full_name}<small className="subcell">{a.student_code}</small></td><td>{a.room_type_code}</td><td>{dateTime(a.submitted_at)}</td><td>{a.within?<span className="tag tag-good">Đưa vào phân phòng</span>:<><span className="tag tag-wait">Danh sách chờ</span><small className="subcell">{a.wait_reason}</small></>}</td></tr>)}
+        <div className="fifo-info"><div><span>Hồ sơ đạt</span><strong>{fifo.approved_total}</strong></div><div><span>Chỉ tiêu</span><strong>{fifo.quota}</strong></div><div><span>Chờ xét duyệt/bổ sung</span><strong>{fifo.pending_reviews}</strong></div><div><span>Đưa vào phân phòng</span><strong>{fifo.selected.length}</strong></div></div>
+        {!!fifo.problems.length&&<ErrorBanner message={`Chưa đủ chỗ để xếp hết. ${fifo.problems.join('. ')}.`}/>}
+        <Table headers={['STT','Mã hồ sơ','Sinh viên','Loại phòng','Nộp lúc']} empty={!fifo.selected.length}>
+          {fifo.selected.map((a,i)=><tr key={a.code}><td><strong>{i+1}</strong></td><td>{a.code}</td><td>{a.full_name}<small className="subcell">{a.student_code}</small></td><td>{a.room_type_code}</td><td>{dateTime(a.submitted_at)}</td></tr>)}
         </Table>
-        <Hint>{fifo.ready_to_run?'Danh sách đã sẵn sàng để tạo phương án phân phòng. Hệ thống sẽ tiếp tục kiểm tra giới tính, loại phòng và tình trạng giường.':'Chưa thể tạo phương án: cần đóng đợt và xử lý xong tất cả hồ sơ đang chờ xét duyệt hoặc bổ sung.'}</Hint>
+        <Hint>{fifo.ready_to_run?'Đủ chỗ cho mọi hồ sơ, sẵn sàng để tạo phương án phân phòng.':'Chưa thể tạo phương án: cần đóng đợt, xử lý xong hồ sơ đang chờ và có đủ chỗ cho mọi hồ sơ Đạt.'}</Hint>
       </>}
     </Panel>
   </Section>;

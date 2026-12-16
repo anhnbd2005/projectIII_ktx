@@ -156,7 +156,7 @@ function seedDemo(db, c) {
 
 // Dữ liệu demo cho đợt DOT-ALGO-DEMO: 98 hồ sơ DAT. Mỗi cặp (loại phòng, giới tính) có 2 phòng.
 // Mỗi nhóm gồm vài "cụm" sinh viên giống nhau về khoa/quê/khóa, nộp xen kẽ nhau.
-// P6 nam có 14 hồ sơ nhưng chỉ có 12 giường (nhiều hồ sơ hơn số giường).
+// P6 nam có 14 hồ sơ nên có thêm phòng thứ ba (B10-102, xem seedAllocationDemoData).
 const ALG_SEGMENTS = [
   { gender:'NAM', type:'P6', clusters:[   // 14 SV · 2 phòng × 6
     [5,'Công nghệ thông tin','Hà Nội','K70'], [5,'Cơ khí','Nghệ An','K69'], [4,'Điện - Điện tử','Thanh Hóa','K70'] ] },
@@ -224,6 +224,10 @@ export function seedAllocationDemoData(db) {
     for (const [studentCode, programCode] of BASE_DEMO_PROGRAMS) linkDemoStudent(db,studentCode,programCode);
     const now = Date.now();
     const profiles = allocationDemoProfiles();
+    // 14 nam đăng ký P6: thêm phòng thứ ba để mọi hồ sơ của đợt demo đều có chỗ.
+    db.prepare("INSERT OR IGNORE INTO rooms(code,building_code,room_type_code,floor) VALUES('B10-102','B10','P6',1)").run();
+    const addBed = db.prepare("INSERT OR IGNORE INTO beds(code,room_code,bed_number) VALUES(?,'B10-102',?)");
+    for (let number = 1; number <= 6; number += 1) addBed.run(`B10-102-${number}`,number);
     db.prepare(`INSERT OR IGNORE INTO registration_rounds
       (code,title,semester,academic_year,opens_at,closes_at,quota,allowed_group,status)
       VALUES('DOT-ALGO-DEMO','Đợt phân phòng học kỳ 1 năm học 2026–2027',1,'2026-2027',?,?,100,'TAT_CA','DA_DONG')`)

@@ -68,6 +68,7 @@ export function AllocationPage({notify}) {
   }
 
   const trace=plan?.trace;
+  const borrowed=new Map((trace?.borrowed||[]).map(item=>[item.room_code,item.from]));
   return <Section title="Phân phòng" subtitle="Tạo, rà soát và xác nhận phương án bố trí phòng cho các hồ sơ đã được duyệt.">
     <Panel title="1. Tạo phương án" subtitle="Chọn đợt đăng ký đã hoàn tất để hệ thống lập phương án bố trí phù hợp.">
       <div className="form-grid">
@@ -98,11 +99,11 @@ export function AllocationPage({notify}) {
       </Panel>
 
       {!!trace?.rooms?.length&&<Panel title="4. Sử dụng phòng và mức tương đồng" subtitle="Tính cả người đang ở sẵn trong phòng.">
-        <Table headers={['Phòng','Số người','Lấp đầy','Tỉnh','Vùng','Trường/khoa','Ngành','Khóa','Điểm phòng']}>{trace.rooms.map(room=><tr key={room.room_code}><td><strong>{room.room_code}</strong><small className="subcell">{room.room_type_code}</small></td><td>{room.occupied_before+room.assigned_students}/{room.capacity}</td>{['occupancy_rate','province_similarity','region_similarity','school_similarity','program_similarity','cohort_similarity'].map(key=><td key={key}>{percent(room[key])}</td>)}<td>{room.room_similarity_score==null?'—':score(room.room_similarity_score)}</td></tr>)}</Table>
+        <Table headers={['Phòng','Dành cho','Số người','Lấp đầy','Tỉnh','Vùng','Trường/khoa','Ngành','Khóa','Điểm phòng']}>{trace.rooms.map(room=><tr key={room.room_code}><td><strong>{room.room_code}</strong><small className="subcell">{room.room_type_code}</small></td><td>{room.gender?label(room.gender):'—'}{borrowed.has(room.room_code)&&<small className="subcell">Phòng mượn từ tòa {label(borrowed.get(room.room_code)).toLowerCase()}</small>}</td><td>{room.occupied_before+room.assigned_students}/{room.capacity}</td>{['occupancy_rate','province_similarity','region_similarity','school_similarity','program_similarity','cohort_similarity'].map(key=><td key={key}>{percent(room[key])}</td>)}<td>{room.room_similarity_score==null?'—':score(room.room_similarity_score)}</td></tr>)}</Table>
       </Panel>}
 
-      <Panel title="5. Chi tiết bố trí" subtitle="Danh sách theo thứ tự nộp hồ sơ.">
-        <Table headers={['FIFO','Sinh viên','Đặc điểm tương thích','Phòng / giường','Điểm cá nhân','Kết quả']} empty={!plan.details.length}>{plan.details.map((item,index)=><tr key={item.id}><td><strong>{index+1}</strong><small className="subcell">{dateTime(item.submitted_at)}</small></td><td><strong>{item.full_name}</strong><small className="subcell">{item.student_code} · {label(item.gender)}</small></td><td>{item.faculty}<small className="subcell">{item.program?`${item.program} · `:''}{item.cohort} · {item.hometown_province}</small></td><td>{item.bed_code?<><strong>{item.room_code}</strong><small className="subcell">{item.building_name} · {item.bed_code}</small></>:<span className="muted">Chưa có chỗ</span>}</td><td>{item.compatibility_score==null?'—':score(item.compatibility_score)}</td><td><Tag value={item.status}/>{item.unassigned_reason&&<small className="subcell">{item.unassigned_reason}</small>}</td></tr>)}</Table>
+      <Panel title="5. Chi tiết bố trí" subtitle="Mọi hồ sơ Đạt của đợt.">
+        <Table headers={['STT','Sinh viên','Đặc điểm tương thích','Phòng / giường','Điểm cá nhân','Kết quả']} empty={!plan.details.length}>{plan.details.map((item,index)=><tr key={item.id}><td><strong>{index+1}</strong><small className="subcell">{dateTime(item.submitted_at)}</small></td><td><strong>{item.full_name}</strong><small className="subcell">{item.student_code} · {label(item.gender)}</small></td><td>{item.faculty}<small className="subcell">{item.program?`${item.program} · `:''}{item.cohort} · {item.hometown_province}</small></td><td>{item.bed_code?<><strong>{item.room_code}</strong><small className="subcell">{item.building_name} · {item.bed_code}</small></>:<span className="muted">Chưa có chỗ</span>}</td><td>{item.compatibility_score==null?'—':score(item.compatibility_score)}</td><td><Tag value={item.status}/>{item.unassigned_reason&&<small className="subcell">{item.unassigned_reason}</small>}</td></tr>)}</Table>
       </Panel>
     </>}
   </Section>;

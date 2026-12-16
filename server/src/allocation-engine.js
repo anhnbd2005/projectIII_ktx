@@ -2,12 +2,14 @@
  * THUẬT TOÁN PHÂN PHÒNG: Balanced Greedy + Simulated Annealing.
  *
  * Hàm thuần: không đọc/ghi CSDL. Dữ liệu vào do allocation-data.js chuẩn bị.
- *   Bước 1–2  selectApplications, groupBy     chọn hồ sơ, tách nhóm (giới tính × loại phòng)
+ *   Bước 1–2  checkFeasibility, assignRoomGender  kiểm tra đủ chỗ, gán giới tính phòng trống, tách nhóm
  *   Bước 3    planRooms, balancedGreedy       số người mỗi phòng, phương án đầu X0
  *   Bước 4    evaluate                        F = SimScore − λ1·Var(tỉ lệ lấp đầy)
  *   Bước 5    anneal                          SA chỉ dùng phép Swap, chạy nhiều lần từ X0
  *   Bước 6    verifyHardConstraints, report   kiểm tra, phân giường, thống kê
  *
+ * Mọi hồ sơ đưa vào đều được xếp; không đủ chỗ thì báo lỗi, không có danh sách chờ.
+ * Thời gian nộp không ảnh hưởng đến kết quả.
  * Được gọi từ api.js: GET /api/fifo/:round, POST /api/allocation-plans/generate.
  *
  * @typedef {Object} Person  Trường bị thiếu (null, rỗng) thì tiêu chí đó bị bỏ qua.
@@ -29,7 +31,8 @@
  * @property {string} room_type_code
  * @property {number} floor
  * @property {string} building_code
- * @property {'NAM'|'NU'} gender_policy
+ * @property {'NAM'|'NU'} gender_policy  Giới tính hiện tại của phòng: theo người đang ở, phòng trống thì theo tòa
+ * @property {0|1} [can_lend]           1 = phòng trống, được phép gán cho giới kia
  * @property {number} occupied_beds  Số giường trong phòng đang GIU_CHO / DANG_O
  * @property {number} capacity       Sức chứa của loại phòng
  */
@@ -49,7 +52,7 @@ export const DEFAULTS = {
   starts: 8,          // N_run
   iterations: 2000,   // số phép thử trên mỗi phòng trong một lần chạy; L = iterations × R / số mức nhiệt độ
   t0: 0.02, alpha: 0.95, tMin: 0.0005, // theo thang RoomScore; trong SA được chia cho số phòng R
-  patience: 30,       // K: số chu kỳ liên tiếp không cải thiện thì dừng
+  patience: 30,       // K: số chu kỳ liên tiếp không cải thiện thì dừng, chỉ đếm từ nửa sau
   lambda1: 0.5        // hệ số phạt phương sai tỉ lệ lấp đầy
 };
 const EPSILON = 1e-9;
@@ -57,8 +60,6 @@ const EPSILON = 1e-9;
 const segmentKey = (gender, roomType) => `${gender}::${roomType}`;
 const applicationKey = application => segmentKey(application.gender, application.room_type_code);
 const bedKey = bed => segmentKey(bed.gender_policy, bed.room_type_code);
-const noBedReason = application =>
-  `Hết giường trống phòng ${application.room_type_code} cho ${application.gender === 'NAM' ? 'nam' : 'nữ'}`;
 const pairCount = k => k * (k - 1) / 2;
 
 function groupBy(items, keyOf) {
@@ -92,34 +93,119 @@ export function similarity(a, b) {
   return weight ? total / weight : 0;
 }
 
-// ---------------------------------------------------------------- Bước 1: chọn hồ sơ
+// ---------------------------------------------------------------- Bước 1–2: kiểm tra khả thi, gán giới tính phòng trống
+
+const otherGender = gender => (gender === 'NAM' ? 'NU' : 'NAM');
+const countBeds = rooms => rooms.reduce((sum, room) => sum + room.beds.length, 0);
 
 /**
- * Chọn hồ sơ theo thứ tự nộp (FIFO), trong giới hạn chỉ tiêu và số giường của từng nhóm.
- * Nhờ bước này, số hồ sơ đưa vào runAllocation luôn vừa số giường.
- * @param {Application[]} applications  Đã sắp theo submitted_at, code
- * @param {Bed[]} beds
- * @param {number} quota  Chỉ tiêu còn lại của đợt
- * @returns {{ selected: Application[], waiting: { application: Application, reason: string }[] }}
+ * Chia các phòng trống cho nam và nữ sao cho nam có ít nhất needNam giường, nữ ít nhất needNu giường,
+ * và ít phòng phải đổi giới nhất. Quy hoạch động theo tổng số giường của nam nên luôn tìm ra nếu có.
+ * @returns {Set|null} Các phòng phải đổi giới; null nếu không có cách chia.
  */
-export function selectApplications(applications, beds, quota) {
-  const freeBeds = new Map([...groupBy(beds, bedKey)].map(([key, items]) => [key, items.length]));
-  const selected = [];
-  const waiting = [];
-  for (const application of applications) {
-    const key = applicationKey(application);
-    const free = freeBeds.get(key) ?? 0;
-    if (selected.length >= quota) {
-      waiting.push({ application, reason: 'Đã hết chỉ tiêu của đợt' });
-    } else if (!free) {
-      // Không chiếm chỉ tiêu: người nộp sau ở nhóm còn giường vẫn được chọn.
-      waiting.push({ application, reason: noBedReason(application) });
-    } else {
-      freeBeds.set(key, free - 1);
-      selected.push(application);
+function splitEmptyRooms(rooms, needNam, needNu) {
+  const total = countBeds(rooms);
+  let cost = new Array(total + 1).fill(Infinity);
+  cost[0] = 0;
+  const toNam = [];
+  for (const room of rooms) {
+    const size = room.beds.length, home = room.gender_policy;
+    const next = new Array(total + 1).fill(Infinity), choice = new Uint8Array(total + 1);
+    for (let sum = 0; sum <= total; sum += 1) {
+      const asNu = cost[sum] + (home === 'NU' ? 0 : 1);
+      const asNam = sum >= size ? cost[sum - size] + (home === 'NAM' ? 0 : 1) : Infinity;
+      // Bằng nhau thì giữ nguyên giới → phòng đứng trước trong danh sách được đổi trước.
+      const nam = asNam < asNu || (asNam === asNu && home === 'NAM');
+      next[sum] = nam ? asNam : asNu;
+      choice[sum] = nam ? 1 : 0;
     }
+    cost = next;
+    toNam.push(choice);
   }
-  return { selected, waiting };
+  let best = -1;
+  for (let sum = Math.max(0, needNam); sum <= total - Math.max(0, needNu); sum += 1) {
+    if (cost[sum] < Infinity && (best < 0 || cost[sum] < cost[best])) best = sum;
+  }
+  if (best < 0) return null;
+  const moved = new Set();
+  for (let index = rooms.length - 1, sum = best; index >= 0; index -= 1) {
+    const gender = toNam[index][sum] ? 'NAM' : 'NU';
+    if (gender !== rooms[index].gender_policy) moved.add(rooms[index]);
+    if (gender === 'NAM') sum -= rooms[index].beds.length;
+  }
+  return moved;
+}
+
+/**
+ * Gán giới tính cho phòng trống dùng chung, theo từng loại phòng.
+ * Đủ phòng thì mỗi giới ở tòa của mình. Thiếu thì đổi giới ít phòng trống nhất (chỉ phòng can_lend).
+ * Không có cách nào đủ chỗ cho cả hai giới thì ghi vào shortages.
+ * @param {Application[]} applications
+ * @param {Bed[]} beds
+ * @returns {{ beds: Bed[], borrowed: { room_code: string, room_type_code: string, from: string, to: string }[],
+ *   shortages: { room_type_code: string, nam: number, nu: number, beds: number, unlockable: boolean, rooms_needed: number }[] }}
+ *   beds: như đầu vào, nhưng gender_policy của phòng được mượn đã đổi sang giới mượn.
+ */
+export function assignRoomGender(applications, beds) {
+  const demand = groupBy(applications, applicationKey);
+  const rooms = [...groupBy(beds, bed => bed.room_code)].map(([code, items]) => ({ ...items[0], code, beds: items }));
+  const borrowed = [], shortages = [];
+  for (const type of new Set(applications.map(a => a.room_type_code))) {
+    const side = gender => {
+      const own = rooms.filter(room => room.room_type_code === type && room.gender_policy === gender);
+      const empty = own.filter(room => room.occupied_beds === 0);
+      const students = demand.get(segmentKey(gender, type))?.length ?? 0;
+      // N' trong proposal: số người còn lại sau khi lấp các phòng đã có người.
+      const needed = Math.max(0, students - countBeds(own.filter(room => room.occupied_beds > 0)));
+      return { gender, students, beds: countBeds(own), empty, needed, missing: needed - countBeds(empty) };
+    };
+    const nam = side('NAM'), nu = side('NU');
+    if (nam.missing <= 0 && nu.missing <= 0) continue;
+    const split = (canLend, extra = []) => {
+      const fixed = me => countBeds(me.empty.filter(room => !canLend(room)));
+      // Đổi từ tầng cao nhất trở xuống để các phòng đổi giới nằm gần nhau.
+      const pool = [...nam.empty, ...nu.empty, ...extra].filter(canLend)
+        .sort((a, b) => (a.building_code < b.building_code ? 1 : a.building_code > b.building_code ? -1 : 0)
+          || b.floor - a.floor || (a.code < b.code ? 1 : -1));
+      return splitEmptyRooms(pool, nam.needed - fixed(nam), nu.needed - fixed(nu));
+    };
+    const moved = split(room => room.can_lend);
+    if (moved) {
+      for (const room of moved) {
+        borrowed.push({ room_code: room.code, room_type_code: type, from: room.gender_policy, to: otherGender(room.gender_policy) });
+      }
+      continue;
+    }
+    // Số phòng trống tối thiểu cần thêm để xếp hết.
+    const sample = rooms.find(room => room.room_type_code === type);
+    const size = sample ? sample.capacity ?? sample.occupied_beds + sample.beds.length : 1;
+    const added = { gender_policy: 'NAM', building_code: '', floor: 0, code: '', can_lend: 1, beds: new Array(size) };
+    let needed = 1;
+    while (!split(room => room.can_lend, new Array(needed).fill(added))) needed += 1;
+    shortages.push({ room_type_code: type, nam: nam.students, nu: nu.students, beds: nam.beds + nu.beds,
+      unlockable: split(() => true) !== null, rooms_needed: sample ? needed : null });
+  }
+  const newGender = new Map(borrowed.map(item => [item.room_code, item.to]));
+  return { borrowed, shortages,
+    beds: beds.map(bed => (newGender.has(bed.room_code) ? { ...bed, gender_policy: newGender.get(bed.room_code) } : bed)) };
+}
+
+/**
+ * Điều kiện để chạy: mọi hồ sơ đều có thể được xếp. Không có danh sách chờ.
+ * @param {number} quota  Chỉ tiêu còn lại của đợt
+ * @returns {string[]} Lý do chưa chạy được (rỗng = chạy được)
+ */
+export function checkFeasibility(applications, beds, quota) {
+  const problems = [];
+  if (applications.length > quota) {
+    problems.push(`Có ${applications.length} hồ sơ Đạt nhưng chỉ tiêu còn ${quota}: cần lọc lại hồ sơ ở bước xét duyệt`);
+  }
+  for (const item of assignRoomGender(applications, beds).shortages) {
+    problems.push(`Phòng ${item.room_type_code}: ${item.nam + item.nu} sinh viên (${item.nam} nam, ${item.nu} nữ), ${item.beds} giường trống`
+      + (item.unlockable ? '; sẽ đủ nếu bật "dùng chung" cho các phòng trống đang cố định giới tính'
+        : item.rooms_needed ? `; cần thêm ít nhất ${item.rooms_needed} phòng` : '; chưa có phòng nào thuộc loại này'));
+  }
+  return problems;
 }
 
 // ---------------------------------------------------------------- Bước 3: phương án ban đầu
@@ -279,7 +365,8 @@ function anneal(initial, fixed, matrix, settings, random) {
         }
       }
     }
-    stale = improved ? 0 : stale + 1;
+    // Nửa đầu nhiệt độ còn cao, chưa vượt được Greedy là bình thường → chưa đếm.
+    stale = improved || cycle < cycles / 2 ? 0 : stale + 1;
   }
   return { members: best, gain: bestGain, accepted, attempted };
 }
@@ -316,7 +403,7 @@ function solveSegment(key, students, beds, residentsByRoom, seed, settings) {
   const solvedRooms = rooms.map((room, r) => {
     const group = [...fixed[r], ...members[r]];
     const stats = {
-      room_code: room.code, room_type_code: beds[0].room_type_code, capacity: room.capacity,
+      room_code: room.code, room_type_code: beds[0].room_type_code, gender: beds[0].gender_policy, capacity: room.capacity,
       occupied_before: room.occupied, assigned_students: room.size,
       empty_beds: room.capacity - room.occupied - room.size, occupancy_rate: occupancies[r],
       room_similarity_score: roomScore(group, matrix)
@@ -334,7 +421,7 @@ function solveSegment(key, students, beds, residentsByRoom, seed, settings) {
     return stats;
   });
   const assignments = rooms.flatMap((room, r) =>
-    // Phân giường: chỉ số tăng theo thứ tự nộp → người nộp trước nhận giường số nhỏ hơn.
+    // Phân giường: theo thứ tự mã sinh viên.
     [...members[r]].sort((a, b) => a - b).map((index, position) => {
       const others = [...fixed[r], ...members[r]].filter(other => other !== index);
       return {
@@ -352,22 +439,21 @@ function solveSegment(key, students, beds, residentsByRoom, seed, settings) {
 const positiveInteger = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback);
 
 /**
- * Xếp các hồ sơ đã chọn vào giường.
+ * Xếp MỌI hồ sơ vào giường. Ném lỗi nếu không đủ chỗ (gọi checkFeasibility trước để có thông báo).
  * @param {Object} input
- * @param {Application[]} input.applications  = selected của selectApplications
+ * @param {Application[]} input.applications  Hồ sơ Đạt đã lọc xong; thứ tự không ảnh hưởng kết quả
  * @param {Bed[]} input.beds
  * @param {Resident[]} [input.residents]      Người đang ở trong các phòng còn giường
  * @param {string} [input.seed]               Cùng dữ liệu + cùng seed → cùng kết quả
  * @param {Object} [input.config]             { starts, iterations }, xem DEFAULTS
  * @returns {{
  *   assignments: { application: Application, bed: Bed, compatibilityScore: number|null }[],
- *   unassigned:  { application: Application, reason: string }[],
  *   score:  { compatScore: number, balanceScore: number, planScore: number },
  *   config: Object,
  *   trace:  Object
  * }}
  *   score: compatScore = SimScore, balanceScore = 1 − Var(tỉ lệ lấp đầy), planScore = F.
- *   trace: { seed, stages, segments, rooms, summary, validation, verified, violations } – được lưu vào
+ *   trace: { seed, stages, segments, borrowed, rooms, summary, validation, verified, violations } – được lưu vào
  *   allocation_plans.trace_json và hiển thị ở src/pages/Allocation.jsx.
  */
 export function runAllocation({ applications, beds, residents = [], seed = 'KTX-DEMO', config = {} }) {
@@ -376,27 +462,22 @@ export function runAllocation({ applications, beds, residents = [], seed = 'KTX-
     starts: positiveInteger(config.starts, DEFAULTS.starts),
     iterations: positiveInteger(config.iterations, DEFAULTS.iterations)
   };
-  const bedGroups = groupBy(beds, bedKey);
+  const { beds: usableBeds, borrowed, shortages } = assignRoomGender(applications, beds);
+  if (shortages.length) throw new Error(`Không đủ chỗ: ${checkFeasibility(applications, beds, Infinity).join('; ')}`);
+  const ordered = [...applications].sort((a, b) => (a.student_code < b.student_code ? -1 : 1));
+  const bedGroups = groupBy(usableBeds, bedKey);
   const residentsByRoom = groupBy(residents, person => person.room_code);
-  const assignments = [], unassigned = [], segments = [], rooms = [];
+  const assignments = [], segments = [], rooms = [];
 
-  for (const [key, group] of groupBy(applications, applicationKey)) {
-    const segmentBeds = bedGroups.get(key) ?? [];
-    const students = group.slice(0, segmentBeds.length);
-    for (const application of group.slice(segmentBeds.length)) {
-      unassigned.push({ application, reason: noBedReason(application) });
-    }
-    if (!students.length) {
-      segments.push({ key, students: group.length, beds: 0, result: 'Không có giường phù hợp' });
-      continue;
-    }
-    const solved = solveSegment(key, students, segmentBeds, residentsByRoom, seed, settings);
+  for (const [key, students] of groupBy(ordered, applicationKey)) {
+    const solved = solveSegment(key, students, bedGroups.get(key), residentsByRoom, seed, settings);
     assignments.push(...solved.assignments);
     rooms.push(...solved.rooms);
     segments.push(solved.trace);
   }
 
   const violations = verifyHardConstraints(assignments);
+  if (assignments.length !== applications.length) violations.push('Còn sinh viên chưa được xếp');
   if (violations.length) throw new Error(`Phương án vi phạm ràng buộc: ${violations.join('; ')}`);
 
   const total = evaluate(rooms.map(room => room.room_similarity_score),
@@ -419,21 +500,20 @@ export function runAllocation({ applications, beds, residents = [], seed = 'KTX-
   };
   return {
     assignments,
-    unassigned,
     score: { compatScore: total.sim, balanceScore: 1 - total.variance, planScore: total.objective },
     config: { ...settings, weights: Object.fromEntries(CRITERIA_LIST.map(([name, c]) => [name, c.weight])) },
     trace: {
       seed,
       stages: [
-        'Chọn hồ sơ theo thứ tự nộp, chỉ tiêu và số giường',
-        'Tách nhóm theo giới tính và loại phòng',
+        'Kiểm tra đủ chỗ cho mọi hồ sơ Đạt',
+        'Gán giới tính cho phòng trống dùng chung, tách nhóm theo giới tính và loại phòng',
         'Chọn phòng, chốt số người mỗi phòng',
         'Tạo phương án đầu bằng Balanced Greedy',
         'Tối ưu bằng Simulated Annealing (hoán đổi sinh viên)',
         'Kiểm tra ràng buộc cứng và phân giường'
       ],
-      segments, rooms, summary,
-      validation: { unassigned_students: unassigned.length, violations: violations.length, validation_status: 'HOP_LE' },
+      segments, borrowed, rooms, summary,
+      validation: { unassigned_students: 0, violations: violations.length, validation_status: 'HOP_LE' },
       verified: true, violations
     }
   };

@@ -5,7 +5,7 @@ import { ActionForm, Button, Empty, ErrorBanner, Field, FilterInput, Hint, Loadi
 
 const buildingDefault = {code:'',name:'',gender_policy:'NAM',floors:5,status:'HOAT_DONG'};
 const typeDefault = {code:'',name:'',capacity:4,monthly_fee:0,electricity_allowance:0,water_allowance:0};
-const roomDefault = {code:'',building_code:'',room_type_code:'',floor:1,status:'BINH_THUONG'};
+const roomDefault = {code:'',building_code:'',room_type_code:'',floor:1,status:'BINH_THUONG',is_shared:1};
 const studentDefault = {code:'',full_name:'',email:'',birth_date:'',gender:'NAM',school_code:'',program_code:'',cohort:'',province_code:'',commune_code:'',priority_group:'THUONG',training_score:'',phone:'',initial_password:''};
 const roundDefault = {code:'',title:'',semester:1,academic_year:'2026-2027',opens_at:dateInputNow(),closes_at:dateInputNow(14),quota:100,allowed_group:'TAT_CA',status:'SAP_MO'};
 const options = items=>items.map(x=><option value={x} key={x}>{label(x)}</option>);
@@ -130,10 +130,11 @@ export function RoomsPage({notify}) {
         <Field label="Loại phòng" required><select required value={form.room_type_code} onChange={e=>setForm({...form,room_type_code:e.target.value})}><option value="">Chọn loại</option>{types.map(x=><option key={x.code} value={x.code}>{x.name} · {x.capacity} giường</option>)}</select></Field>
         <Field label="Tầng" required><input type="number" min="1" max="100" value={form.floor} onChange={e=>setForm({...form,floor:e.target.value})}/></Field>
         <Field label="Trạng thái" required><select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{options(['BINH_THUONG','BAO_TRI'])}</select></Field>
+        <Field label="Giới tính khi phòng trống" required hint="Phòng dùng chung chỉ được gán cho giới kia khi giới đó thiếu phòng."><select value={form.is_shared} onChange={e=>setForm({...form,is_shared:Number(e.target.value)})}><option value={1}>Dùng chung nam và nữ</option><option value={0}>Chỉ theo giới tính của tòa</option></select></Field>
       </ActionForm>
     </Panel>
     <Panel title="Danh sách phòng"><ErrorBanner message={error}/>{loading?<Loading/>:<Table headers={['Phòng','Tòa','Loại phòng','Tầng','Giường (trống / sức chứa)','Trạng thái','Thao tác']} empty={!rooms.length}>
-      {rooms.map(x=><tr key={x.code} className={selected===x.code?'row-selected':''}><td><strong>{x.code}</strong></td><td>{x.building_name}</td><td>{x.room_type_name}</td><td>{x.floor}</td><td><strong>{x.free_beds} / {x.capacity}</strong> trống<br/><small>{x.occupied_beds} đang ở hoặc giữ chỗ · {x.total_beds} giường đã tạo{x.available_beds!==x.free_beds?` · ${x.available_beds} có thể xếp (phòng/tòa đang bảo trì)`:''}</small></td><td><Tag value={x.status}/></td><td className="actions"><Button variant="link" onClick={()=>setSelected(x.code)}>Xem giường</Button><Button variant="link" onClick={()=>{setEditing(x.code);setForm({...x});window.scrollTo({top:0,behavior:'smooth'});}}>Sửa</Button></td></tr>)}
+      {rooms.map(x=><tr key={x.code} className={selected===x.code?'row-selected':''}><td><strong>{x.code}</strong></td><td>{x.building_name}<small className="subcell">{label(x.current_gender)}{x.occupied_beds?'':x.is_shared?' · dùng chung':' · cố định'}</small></td><td>{x.room_type_name}</td><td>{x.floor}</td><td><strong>{x.free_beds} / {x.capacity}</strong> trống<br/><small>{x.occupied_beds} đang ở hoặc giữ chỗ · {x.total_beds} giường đã tạo{x.available_beds!==x.free_beds?` · ${x.available_beds} có thể xếp (phòng/tòa đang bảo trì)`:''}</small></td><td><Tag value={x.status}/></td><td className="actions"><Button variant="link" onClick={()=>setSelected(x.code)}>Xem giường</Button><Button variant="link" onClick={()=>{setEditing(x.code);setForm({...x});window.scrollTo({top:0,behavior:'smooth'});}}>Sửa</Button></td></tr>)}
     </Table>}</Panel>
     <Panel title={current?`Giường của phòng ${current.code}`:'Chọn phòng để xem giường'} subtitle={current?`Loại ${current.room_type_name} · tối đa ${current.capacity} giường`:''}>
       {current && <>

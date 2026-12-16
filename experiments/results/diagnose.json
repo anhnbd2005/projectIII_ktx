@@ -1,0 +1,62 @@
+[
+  {
+    "scenario": "kb1-500",
+    "variant": "Cách cũ: đếm K từ đầu",
+    "mean_F": 0.3806143999457333,
+    "min_F": 0.3756866832180166,
+    "ms": 202.80656644999993,
+    "runs_without_gain": 68,
+    "runs": 960,
+    "NAM_P10_gain": 0.021514628533859277
+  },
+  {
+    "scenario": "kb1-500",
+    "variant": "Đang dùng: đếm K từ nửa sau",
+    "mean_F": 0.38063776176909514,
+    "min_F": 0.3756866832180166,
+    "ms": 212.17766279999995,
+    "runs_without_gain": 0,
+    "runs": 960,
+    "NAM_P10_gain": 0.0216316568047337
+  },
+  {
+    "scenario": "kb1-500",
+    "variant": "Bỏ hẳn dừng sớm",
+    "mean_F": 0.38063776176909514,
+    "min_F": 0.3756866832180166,
+    "ms": 217.80747219999995,
+    "runs_without_gain": 0,
+    "runs": 960,
+    "NAM_P10_gain": 0.0216316568047337
+  },
+  {
+    "scenario": "kb2-1000",
+    "variant": "Cách cũ: đếm K từ đầu",
+    "mean_F": 0.4560330446608008,
+    "min_F": 0.4524505809614305,
+    "ms": 384.2041556000005,
+    "runs_without_gain": 277,
+    "runs": 960,
+    "NAM_P10_gain": 0.0006697324414715683
+  },
+  {
+    "scenario": "kb2-1000",
+    "variant": "Đang dùng: đếm K từ nửa sau",
+    "mean_F": 0.46058643162156176,
+    "min_F": 0.4587698552123594,
+    "ms": 493.15690810000035,
+    "runs_without_gain": 3,
+    "runs": 960,
+    "NAM_P10_gain": 0.02036501300631741
+  },
+  {
+    "scenario": "kb2-1000",
+    "variant": "Bỏ hẳn dừng sớm",
+    "mean_F": 0.46058882970309656,
+    "min_F": 0.4587698552123594,
+    "ms": 503.8623051500006,
+    "runs_without_gain": 1,
+    "runs": 960,
+    "NAM_P10_gain": 0.02036501300631741
+  }
+]

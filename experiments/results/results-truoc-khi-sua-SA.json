@@ -1,0 +1,1375 @@
+{
+  "environment": {
+    "node": "v22.23.5",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 2,
+    "platform": "linux x64",
+    "engine_sha256": "3d580768977665fbb5f06751265ea3ae8a0dc3c0243c8c892d54fee69847cb75",
+    "data_loader_sha256": "f153a0f4c6ae8ec82f981004e63f791a2e9f6b169e3380176415b3b09d7041f4"
+  },
+  "config": {
+    "seed": "KTX-2026",
+    "starts": 8,
+    "iterations": 2000
+  },
+  "defaults": {
+    "starts": 8,
+    "iterations": 2000,
+    "t0": 0.02,
+    "alpha": 0.95,
+    "tMin": 0.0005,
+    "patience": 30,
+    "lambda1": 0.5
+  },
+  "criteria": {
+    "province": {
+      "weight": 0.25,
+      "field": "province_code"
+    },
+    "region": {
+      "weight": 0.1,
+      "field": "region_code"
+    },
+    "school": {
+      "weight": 0.2,
+      "field": "school_code"
+    },
+    "program": {
+      "weight": 0.3,
+      "field": "program_code"
+    },
+    "cohort": {
+      "weight": 0.15,
+      "field": "cohort"
+    }
+  },
+  "assumptions": {
+    "bedSlack": 0.05,
+    "partialRoomRate": 0.15,
+    "bedMaintenanceRate": 0.015,
+    "rejectedRate": 0.04,
+    "foreignRate": 0.02,
+    "roomTypes": {
+      "P6": 0.3,
+      "P8": 0.4,
+      "P10": 0.3
+    },
+    "cohorts": {
+      "K71": 0.45,
+      "K70": 0.25,
+      "K69": 0.17,
+      "K68": 0.1,
+      "K67": 0.03
+    },
+    "schools": {
+      "ORG01": [
+        0.1,
+        0.55
+      ],
+      "ORG02": [
+        0.02,
+        0.5
+      ],
+      "ORG03": [
+        0.2,
+        0.15
+      ],
+      "ORG04": [
+        0.11,
+        0.65
+      ],
+      "ORG05": [
+        0.05,
+        0.75
+      ],
+      "ORG06": [
+        0.2,
+        0.08
+      ],
+      "ORG07": [
+        0.19,
+        0.15
+      ],
+      "ORG08": [
+        0.04,
+        0.3
+      ],
+      "ORG09": [
+        0.06,
+        0.3
+      ],
+      "ORG10": [
+        0.03,
+        0.2
+      ]
+    },
+    "standardProgramWeight": 2,
+    "provinces": {
+      "11": 0.6,
+      "12": 0.4,
+      "14": 1.5,
+      "15": 2,
+      "19": 4,
+      "20": 1.5,
+      "22": 4,
+      "24": 8,
+      "25": 8,
+      "31": 9,
+      "33": 11,
+      "37": 13,
+      "38": 13,
+      "40": 12,
+      "42": 6,
+      "44": 2,
+      "46": 0.6,
+      "48": 0.6,
+      "01": 5,
+      "08": 2,
+      "04": 1
+    },
+    "remoteProvinces": [
+      "04",
+      "08",
+      "11",
+      "12",
+      "14",
+      "15",
+      "20"
+    ],
+    "foreignCountries": {
+      "LA": 0.5,
+      "KH": 0.35,
+      "MN": 0.15
+    }
+  },
+  "scenarios": {
+    "kb1-500": {
+      "audit_draft": {
+        "Dùng phòng khác giới tòa khi không được phép": 0,
+        "Phòng lẫn nam nữ (kể cả người đang ở)": 0,
+        "Sai loại phòng": 0,
+        "Phòng vượt sức chứa": 0,
+        "Giường trùng": 0,
+        "Sinh viên trùng": 0,
+        "Giường không trống trước khi xếp": 0,
+        "Phòng hoặc tòa không hoạt động": 0,
+        "Hồ sơ không đạt": 0,
+        "Hồ sơ sai đợt": 0,
+        "Vượt chỉ tiêu": 0,
+        "Hồ sơ Đạt không được xếp giường": 0
+      },
+      "audit_confirmed": {
+        "Dùng phòng khác giới tòa khi không được phép": 0,
+        "Phòng lẫn nam nữ (kể cả người đang ở)": 0,
+        "Sai loại phòng": 0,
+        "Phòng vượt sức chứa": 0,
+        "Giường trùng": 0,
+        "Sinh viên trùng": 0,
+        "Giường không trống trước khi xếp": 0,
+        "Phòng hoặc tòa không hoạt động": 0,
+        "Hồ sơ không đạt": 0,
+        "Hồ sơ sai đợt": 0,
+        "Vượt chỉ tiêu": 0,
+        "Hồ sơ Đạt không được xếp giường": 0
+      },
+      "after_confirm": {
+        "held_beds": 500,
+        "new_contracts": 500,
+        "foreign_key_errors": 0
+      },
+      "reproducible": true,
+      "result_sha256": "fa585182597fe97498b26c63c36f5fed6fb93f0949c17b9c1d6986a522d4cffb",
+      "dataset": {
+        "name": "kb1-500",
+        "n": 500,
+        "seed": "KTX-TN-500",
+        "applicants": 500,
+        "rejected": 20,
+        "residents": 58,
+        "buildings": 3,
+        "rooms": 81,
+        "beds": 622,
+        "usable_beds": 543,
+        "maintenance_beds": 5,
+        "maintenance_rooms": 2,
+        "quota": 543,
+        "unmatched_names": {
+          "tỉnh": [
+            "Campuchia",
+            "Lào",
+            "Mông Cổ"
+          ],
+          "trường/khoa": [],
+          "ngành": []
+        },
+        "files": {
+          "buildings.csv": "f44c31c4fa1506dcdd73495a1efc7d3608fe36bf89015ca6f591e3394f02c6f6",
+          "rooms.csv": "a75c2b18d5e711f21cd9097886149b37196f5e3b008f64af572cee126532345d",
+          "beds.csv": "8d349c02ca693a217167364bfcd59325590a6701ce6c6e7e8bb6c18344de9a10",
+          "students.csv": "2005f430748a4e3477e8d68d9be01b9cc036e14b09ffc08fbf67617f6a0e2d52",
+          "residents.csv": "7c67e2dba0f09eaaea5e1ca525f18ac69963d0730c211e68bb3a40e21021209c",
+          "applications.csv": "80cd1fb32e5962d88e33da8514146c1357f2b0a9cfeb5315a6d21e3a243dea51"
+        }
+      },
+      "distribution": {
+        "gender": {
+          "NAM": 358,
+          "NU": 142
+        },
+        "room_type": {
+          "P8": 200,
+          "P10": 152,
+          "P6": 148
+        },
+        "priority_group": {
+          "THUONG": 223,
+          "UT3": 190,
+          "UT2": 63,
+          "UT1": 24
+        },
+        "cohort": {
+          "K71": 237,
+          "K70": 119,
+          "K69": 89,
+          "K68": 40,
+          "K67": 15
+        },
+        "school_code": {
+          "ORG07": 111,
+          "ORG03": 89,
+          "ORG06": 84,
+          "ORG04": 60,
+          "ORG01": 46,
+          "ORG09": 42,
+          "ORG05": 28,
+          "ORG08": 21,
+          "ORG10": 11,
+          "ORG02": 8
+        },
+        "country_code": {
+          "VN": 489,
+          "KH": 5,
+          "LA": 5,
+          "MN": 1
+        },
+        "province_code": {
+          "11": 3,
+          "12": 2,
+          "14": 6,
+          "15": 8,
+          "19": 18,
+          "20": 11,
+          "22": 16,
+          "24": 37,
+          "25": 39,
+          "31": 45,
+          "33": 48,
+          "37": 52,
+          "38": 68,
+          "40": 50,
+          "42": 19,
+          "44": 11,
+          "46": 4,
+          "48": 2,
+          "51": 2,
+          "56": 2,
+          "75": 2,
+          "79": 1,
+          "80": 1,
+          "86": 1,
+          "91": 2,
+          "92": 1,
+          "96": 1,
+          "01": 21,
+          "(nước ngoài)": 11,
+          "04": 11,
+          "08": 5
+        },
+        "communes_used": 425
+      },
+      "borrowed": [
+        {
+          "room_code": "TN-F1-306",
+          "room_type_code": "P8",
+          "from": "NU",
+          "to": "NAM"
+        },
+        {
+          "room_code": "TN-M2-208",
+          "room_type_code": "P6",
+          "from": "NAM",
+          "to": "NU"
+        }
+      ],
+      "segments": [
+        {
+          "key": "NAM::P10",
+          "applicants": 108,
+          "beds": 116,
+          "gap": 8,
+          "beds_after": 116,
+          "rooms_used": 13,
+          "room_sizes": [
+            10,
+            10,
+            10,
+            10,
+            10,
+            9,
+            9,
+            9,
+            9,
+            9,
+            9,
+            9,
+            9
+          ],
+          "greedy": 0.3443934911242603,
+          "sa": 0.36546186719263635
+        },
+        {
+          "key": "NAM::P6",
+          "applicants": 98,
+          "beds": 116,
+          "gap": 18,
+          "beds_after": 110,
+          "rooms_used": 19,
+          "room_sizes": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6
+          ],
+          "greedy": 0.3803643724696356,
+          "sa": 0.41597840755735493
+        },
+        {
+          "key": "NAM::P8",
+          "applicants": 152,
+          "beds": 151,
+          "gap": -1,
+          "beds_after": 158,
+          "rooms_used": 21,
+          "room_sizes": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            7,
+            7,
+            7
+          ],
+          "greedy": 0.37989981248909815,
+          "sa": 0.41882358712715856
+        },
+        {
+          "key": "NU::P10",
+          "applicants": 44,
+          "beds": 50,
+          "gap": 6,
+          "beds_after": 50,
+          "rooms_used": 5,
+          "room_sizes": [
+            9,
+            9,
+            9,
+            9,
+            8
+          ],
+          "greedy": 0.2652714285714285,
+          "sa": 0.2983208791208791
+        },
+        {
+          "key": "NU::P6",
+          "applicants": 50,
+          "beds": 46,
+          "gap": -4,
+          "beds_after": 52,
+          "rooms_used": 10,
+          "room_sizes": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            5,
+            5
+          ],
+          "greedy": 0.3187264957264957,
+          "sa": 0.3622905982905983
+        },
+        {
+          "key": "NU::P8",
+          "applicants": 48,
+          "beds": 64,
+          "gap": 16,
+          "beds_after": 57,
+          "rooms_used": 7,
+          "room_sizes": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            7
+          ],
+          "greedy": 0.25616006017791737,
+          "sa": 0.2937320120355834
+        }
+      ],
+      "allocation": {
+        "applicants": 500,
+        "assigned": 500,
+        "waiting": 0,
+        "rate": 1,
+        "reasons": {},
+        "spare_beds_elsewhere": 43
+      },
+      "usage": {
+        "usable_beds": 543,
+        "filled": 500,
+        "bed_fill_rate": 0.9208103130755064,
+        "dorm_occupancy": 0.9284525790349417,
+        "usable_rooms": 79,
+        "used_rooms": 75,
+        "room_use_rate": 0.9493670886075949,
+        "unopened_rooms": 4,
+        "partial_rooms": 14,
+        "partial_rooms_used": 14,
+        "full_rooms": 59,
+        "empty_beds_in_used_rooms": 17,
+        "empty_beds_per_room": {
+          "0": 59,
+          "1": 15,
+          "2": 1
+        },
+        "mean_occupancy": 0.970222222222222,
+        "min_occupancy": 0.8,
+        "sd_occupancy": 0.05311018130287912
+      },
+      "priority": [
+        {
+          "group": "UT1",
+          "applicants": 24,
+          "assigned": 24,
+          "waiting": 0,
+          "rate": 1
+        },
+        {
+          "group": "UT2",
+          "applicants": 63,
+          "assigned": 63,
+          "waiting": 0,
+          "rate": 1
+        },
+        {
+          "group": "UT3",
+          "applicants": 190,
+          "assigned": 190,
+          "waiting": 0,
+          "rate": 1
+        },
+        {
+          "group": "THUONG",
+          "applicants": 223,
+          "assigned": 223,
+          "waiting": 0,
+          "rate": 1
+        }
+      ],
+      "independent_of_submission_time": true,
+      "mixed_floors": 2,
+      "quality": {
+        "sim_score": 0.38251888481888485,
+        "variance_penalty": 0.0028206913580246518,
+        "objective": 0.3811085391398725,
+        "baseline_random": 0.14050802604802604,
+        "baseline_fifo": 0.1431371184371184,
+        "greedy_f": 0.32413594342647256,
+        "sa_f": 0.3591012252207018,
+        "room_similarity": {
+          "min": 0.07444444444444445,
+          "p10": 0.1958333333333333,
+          "median": 0.4037393162393162,
+          "max": 0.6466666666666666,
+          "sd": 0.12583142510885809
+        },
+        "personal": {
+          "min": 0,
+          "p10": 0.22777777777777775,
+          "median": 0.41,
+          "max": 0.7692307692307692,
+          "below_0_10": 6,
+          "zero": 2
+        },
+        "no_roommate": 0
+      },
+      "criteria": [
+        {
+          "name": "province",
+          "weight": 0.25,
+          "plan": 0.3549100529100528,
+          "random_pair": 0.07546237179223134,
+          "with_match": 0.65
+        },
+        {
+          "name": "region",
+          "weight": 0.1,
+          "plan": 0.6414074074074071,
+          "random_pair": 0.3353379742142769,
+          "with_match": 0.892
+        },
+        {
+          "name": "school",
+          "weight": 0.2,
+          "plan": 0.5448677248677248,
+          "random_pair": 0.1750177823441081,
+          "with_match": 0.834
+        },
+        {
+          "name": "program",
+          "weight": 0.3,
+          "plan": 0.17737566137566133,
+          "random_pair": 0.02307753102031139,
+          "with_match": 0.488
+        },
+        {
+          "name": "cohort",
+          "weight": 0.15,
+          "plan": 0.4288253968253968,
+          "random_pair": 0.3181854105745673,
+          "with_match": 0.858
+        }
+      ],
+      "seeds": [
+        {
+          "seed": "SEED-1",
+          "F": 0.3806068704382037,
+          "assigned": 500,
+          "ms": 191.85083899999995
+        },
+        {
+          "seed": "SEED-2",
+          "F": 0.3810502159815494,
+          "assigned": 500,
+          "ms": 210.94842799999992
+        },
+        {
+          "seed": "SEED-3",
+          "F": 0.3811051203364538,
+          "assigned": 500,
+          "ms": 202.31058699999994
+        },
+        {
+          "seed": "SEED-4",
+          "F": 0.3835634434947769,
+          "assigned": 500,
+          "ms": 189.13834399999996
+        },
+        {
+          "seed": "SEED-5",
+          "F": 0.3756866832180166,
+          "assigned": 500,
+          "ms": 183.7740590000003
+        },
+        {
+          "seed": "SEED-6",
+          "F": 0.38218757861891195,
+          "assigned": 500,
+          "ms": 185.2258499999998
+        },
+        {
+          "seed": "SEED-7",
+          "F": 0.3820734557047892,
+          "assigned": 500,
+          "ms": 176.57324100000005
+        },
+        {
+          "seed": "SEED-8",
+          "F": 0.3804135045448379,
+          "assigned": 500,
+          "ms": 187.64486599999964
+        },
+        {
+          "seed": "SEED-9",
+          "F": 0.3801166791480125,
+          "assigned": 500,
+          "ms": 190.86574699999983
+        },
+        {
+          "seed": "SEED-10",
+          "F": 0.37889181142314476,
+          "assigned": 500,
+          "ms": 194.83191800000031
+        }
+      ],
+      "parameters": [
+        {
+          "starts": 1,
+          "iterations": 500,
+          "F": 0.36735807108940444,
+          "ms": 39.43339799999967
+        },
+        {
+          "starts": 1,
+          "iterations": 2000,
+          "F": 0.3728126091439425,
+          "ms": 54.4137740000001
+        },
+        {
+          "starts": 4,
+          "iterations": 2000,
+          "F": 0.3755817178130513,
+          "ms": 105.50277099999994
+        },
+        {
+          "starts": 8,
+          "iterations": 2000,
+          "F": 0.3811085391398725,
+          "ms": 182.01042599999982
+        },
+        {
+          "starts": 8,
+          "iterations": 5000,
+          "F": 0.38302339465472807,
+          "ms": 423.9219379999995
+        },
+        {
+          "starts": 30,
+          "iterations": 5000,
+          "F": 0.38535155908289254,
+          "ms": 1489.673241999999
+        }
+      ],
+      "reference": {
+        "starts": 5,
+        "iterations": 100000,
+        "F": 0.38852266205399544
+      },
+      "timing": {
+        "load_ms": 6.2737929999999835,
+        "solve_ms": 206.23826000000008,
+        "api_generate_ms": 350.82426100000004,
+        "api_confirm_ms": 43.085756999999944
+      }
+    },
+    "kb2-1000": {
+      "audit_draft": {
+        "Dùng phòng khác giới tòa khi không được phép": 0,
+        "Phòng lẫn nam nữ (kể cả người đang ở)": 0,
+        "Sai loại phòng": 0,
+        "Phòng vượt sức chứa": 0,
+        "Giường trùng": 0,
+        "Sinh viên trùng": 0,
+        "Giường không trống trước khi xếp": 0,
+        "Phòng hoặc tòa không hoạt động": 0,
+        "Hồ sơ không đạt": 0,
+        "Hồ sơ sai đợt": 0,
+        "Vượt chỉ tiêu": 0,
+        "Hồ sơ Đạt không được xếp giường": 0
+      },
+      "audit_confirmed": {
+        "Dùng phòng khác giới tòa khi không được phép": 0,
+        "Phòng lẫn nam nữ (kể cả người đang ở)": 0,
+        "Sai loại phòng": 0,
+        "Phòng vượt sức chứa": 0,
+        "Giường trùng": 0,
+        "Sinh viên trùng": 0,
+        "Giường không trống trước khi xếp": 0,
+        "Phòng hoặc tòa không hoạt động": 0,
+        "Hồ sơ không đạt": 0,
+        "Hồ sơ sai đợt": 0,
+        "Vượt chỉ tiêu": 0,
+        "Hồ sơ Đạt không được xếp giường": 0
+      },
+      "after_confirm": {
+        "held_beds": 1000,
+        "new_contracts": 1000,
+        "foreign_key_errors": 0
+      },
+      "reproducible": true,
+      "result_sha256": "5d9f8b8f9603503288be27410be44b358f8a3a348ee1fef0e696e8175a19ced4",
+      "dataset": {
+        "name": "kb2-1000",
+        "n": 1000,
+        "seed": "KTX-TN-1000",
+        "applicants": 1000,
+        "rejected": 40,
+        "residents": 51,
+        "buildings": 5,
+        "rooms": 150,
+        "beds": 1154,
+        "usable_beds": 1073,
+        "maintenance_beds": 14,
+        "maintenance_rooms": 2,
+        "quota": 1073,
+        "unmatched_names": {
+          "tỉnh": [
+            "Campuchia",
+            "Lào",
+            "Mông Cổ"
+          ],
+          "trường/khoa": [],
+          "ngành": []
+        },
+        "files": {
+          "buildings.csv": "6d15667f18f635a381e13259a026bfe01836c251fd5891951bb5d5201bff1d98",
+          "rooms.csv": "f6c1d56fded99ffc5909a821f567704aa6c42633b580423818f6552ad4455ea8",
+          "beds.csv": "d6a0a5f2b48445ff91bd4a78b09710b0b6240bf8d099a8c59da02778e7ee596d",
+          "students.csv": "de9cea021f937aecb290f5c7324cad507149e730221fae2cca881acd5986c602",
+          "residents.csv": "e7185cbb0468aca662029edf87109882952ccfc0fb368e8613846cbb6669ed02",
+          "applications.csv": "d88a23e8842cd1af3f4a5b0ad5e57699d8c655a920be48bee729e7c7beca906c"
+        }
+      },
+      "distribution": {
+        "gender": {
+          "NAM": 709,
+          "NU": 291
+        },
+        "room_type": {
+          "P8": 393,
+          "P10": 322,
+          "P6": 285
+        },
+        "priority_group": {
+          "THUONG": 458,
+          "UT3": 370,
+          "UT2": 129,
+          "UT1": 43
+        },
+        "cohort": {
+          "K71": 447,
+          "K70": 273,
+          "K69": 161,
+          "K68": 83,
+          "K67": 36
+        },
+        "school_code": {
+          "ORG06": 204,
+          "ORG03": 193,
+          "ORG07": 186,
+          "ORG04": 132,
+          "ORG01": 96,
+          "ORG09": 54,
+          "ORG05": 45,
+          "ORG08": 35,
+          "ORG10": 31,
+          "ORG02": 24
+        },
+        "country_code": {
+          "VN": 981,
+          "KH": 8,
+          "LA": 8,
+          "MN": 3
+        },
+        "province_code": {
+          "11": 6,
+          "12": 2,
+          "14": 14,
+          "15": 17,
+          "19": 42,
+          "20": 10,
+          "22": 30,
+          "24": 69,
+          "25": 69,
+          "31": 78,
+          "33": 103,
+          "37": 117,
+          "38": 135,
+          "40": 99,
+          "42": 43,
+          "44": 13,
+          "46": 5,
+          "48": 8,
+          "51": 2,
+          "52": 4,
+          "56": 1,
+          "66": 4,
+          "68": 3,
+          "75": 2,
+          "79": 5,
+          "80": 3,
+          "82": 2,
+          "86": 3,
+          "91": 3,
+          "92": 2,
+          "96": 4,
+          "01": 54,
+          "(nước ngoài)": 19,
+          "08": 18,
+          "04": 11
+        },
+        "communes_used": 748
+      },
+      "borrowed": [
+        {
+          "room_code": "TN-M3-303",
+          "room_type_code": "P10",
+          "from": "NAM",
+          "to": "NU"
+        }
+      ],
+      "segments": [
+        {
+          "key": "NAM::P10",
+          "applicants": 221,
+          "beds": 230,
+          "gap": 9,
+          "beds_after": 221,
+          "rooms_used": 23,
+          "room_sizes": [
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            10,
+            9
+          ],
+          "greedy": 0.4098329374888921,
+          "sa": 0.4098329374888921
+        },
+        {
+          "key": "NAM::P6",
+          "applicants": 205,
+          "beds": 229,
+          "gap": 24,
+          "beds_after": 229,
+          "rooms_used": 36,
+          "room_sizes": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            5,
+            5,
+            5,
+            5
+          ],
+          "greedy": 0.4992336709929302,
+          "sa": 0.5186923604516197
+        },
+        {
+          "key": "NAM::P8",
+          "applicants": 283,
+          "beds": 301,
+          "gap": 18,
+          "beds_after": 301,
+          "rooms_used": 38,
+          "room_sizes": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            7,
+            7,
+            7,
+            7
+          ],
+          "greedy": 0.47789707695351735,
+          "sa": 0.4949384785343925
+        },
+        {
+          "key": "NU::P10",
+          "applicants": 101,
+          "beds": 98,
+          "gap": -3,
+          "beds_after": 107,
+          "rooms_used": 11,
+          "room_sizes": [
+            10,
+            10,
+            9,
+            9,
+            9,
+            9,
+            9,
+            9,
+            9,
+            9,
+            9
+          ],
+          "greedy": 0.33360351769442675,
+          "sa": 0.364772903863813
+        },
+        {
+          "key": "NU::P6",
+          "applicants": 80,
+          "beds": 93,
+          "gap": 13,
+          "beds_after": 93,
+          "rooms_used": 15,
+          "room_sizes": [
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            6,
+            5,
+            5,
+            5
+          ],
+          "greedy": 0.39,
+          "sa": 0.41411111111111115
+        },
+        {
+          "key": "NU::P8",
+          "applicants": 110,
+          "beds": 122,
+          "gap": 12,
+          "beds_after": 122,
+          "rooms_used": 16,
+          "room_sizes": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            7,
+            7,
+            7,
+            7,
+            7,
+            7
+          ],
+          "greedy": 0.3536548656421703,
+          "sa": 0.39171576307806777
+        }
+      ],
+      "allocation": {
+        "applicants": 1000,
+        "assigned": 1000,
+        "waiting": 0,
+        "rate": 1,
+        "reasons": {},
+        "spare_beds_elsewhere": 73
+      },
+      "usage": {
+        "usable_beds": 1073,
+        "filled": 1000,
+        "bed_fill_rate": 0.9319664492078286,
+        "dorm_occupancy": 0.9350533807829181,
+        "usable_rooms": 148,
+        "used_rooms": 139,
+        "room_use_rate": 0.9391891891891891,
+        "unopened_rooms": 9,
+        "partial_rooms": 16,
+        "partial_rooms_used": 16,
+        "full_rooms": 119,
+        "empty_beds_in_used_rooms": 20,
+        "empty_beds_per_room": {
+          "0": 119,
+          "1": 20
+        },
+        "mean_occupancy": 0.975419664268585,
+        "min_occupancy": 0.8333333333333334,
+        "sd_occupancy": 0.05136353931020347
+      },
+      "priority": [
+        {
+          "group": "UT1",
+          "applicants": 43,
+          "assigned": 43,
+          "waiting": 0,
+          "rate": 1
+        },
+        {
+          "group": "UT2",
+          "applicants": 129,
+          "assigned": 129,
+          "waiting": 0,
+          "rate": 1
+        },
+        {
+          "group": "UT3",
+          "applicants": 370,
+          "assigned": 370,
+          "waiting": 0,
+          "rate": 1
+        },
+        {
+          "group": "THUONG",
+          "applicants": 458,
+          "assigned": 458,
+          "waiting": 0,
+          "rate": 1
+        }
+      ],
+      "independent_of_submission_time": true,
+      "mixed_floors": 1,
+      "quality": {
+        "sim_score": 0.45720362171801016,
+        "variance_penalty": 0.00263821317047086,
+        "objective": 0.4558845151327747,
+        "baseline_random": 0.14246980218023386,
+        "baseline_fifo": 0.14459177712774832,
+        "greedy_f": 0.41070367812865616,
+        "sa_f": 0.43234392575464936,
+        "room_similarity": {
+          "min": 0.15000000000000002,
+          "p10": 0.2700000000000001,
+          "median": 0.4611111111111112,
+          "max": 0.775,
+          "sd": 0.13587358356568488
+        },
+        "personal": {
+          "min": 0.04375,
+          "p10": 0.26000000000000006,
+          "median": 0.4596153846153846,
+          "max": 0.9423076923076923,
+          "below_0_10": 5,
+          "zero": 0
+        },
+        "no_roommate": 0
+      },
+      "criteria": [
+        {
+          "name": "province",
+          "weight": 0.25,
+          "plan": 0.38546305812492865,
+          "random_pair": 0.08041564560742946,
+          "with_match": 0.684
+        },
+        {
+          "name": "region",
+          "weight": 0.1,
+          "plan": 0.6592611624985728,
+          "random_pair": 0.337869816261924,
+          "with_match": 0.896
+        },
+        {
+          "name": "school",
+          "weight": 0.2,
+          "plan": 0.6894598606828823,
+          "random_pair": 0.18371456185567012,
+          "with_match": 0.88
+        },
+        {
+          "name": "program",
+          "weight": 0.3,
+          "plan": 0.2858056412013248,
+          "random_pair": 0.02123268363402062,
+          "with_match": 0.598
+        },
+        {
+          "name": "cohort",
+          "weight": 0.15,
+          "plan": 0.45074226333219136,
+          "random_pair": 0.30412371134020616,
+          "with_match": 0.859
+        }
+      ],
+      "seeds": [
+        {
+          "seed": "SEED-1",
+          "F": 0.4572182174017289,
+          "assigned": 1000,
+          "ms": 424.18042199999763
+        },
+        {
+          "seed": "SEED-2",
+          "F": 0.4578249408142077,
+          "assigned": 1000,
+          "ms": 409.7827900000011
+        },
+        {
+          "seed": "SEED-3",
+          "F": 0.4576277359407437,
+          "assigned": 1000,
+          "ms": 386.0079859999969
+        },
+        {
+          "seed": "SEED-4",
+          "F": 0.4564022767476585,
+          "assigned": 1000,
+          "ms": 358.30691699999807
+        },
+        {
+          "seed": "SEED-5",
+          "F": 0.4577147212975132,
+          "assigned": 1000,
+          "ms": 365.9007640000018
+        },
+        {
+          "seed": "SEED-6",
+          "F": 0.4578115229770489,
+          "assigned": 1000,
+          "ms": 350.02944299999945
+        },
+        {
+          "seed": "SEED-7",
+          "F": 0.45266298246879605,
+          "assigned": 1000,
+          "ms": 340.86586499999976
+        },
+        {
+          "seed": "SEED-8",
+          "F": 0.45717442825722004,
+          "assigned": 1000,
+          "ms": 356.07754399999976
+        },
+        {
+          "seed": "SEED-9",
+          "F": 0.4527488917633383,
+          "assigned": 1000,
+          "ms": 353.499705000002
+        },
+        {
+          "seed": "SEED-10",
+          "F": 0.4524643501658473,
+          "assigned": 1000,
+          "ms": 352.5816879999984
+        }
+      ],
+      "parameters": [
+        {
+          "starts": 1,
+          "iterations": 500,
+          "F": 0.44108573876925006,
+          "ms": 122.32295599999998
+        },
+        {
+          "starts": 1,
+          "iterations": 2000,
+          "F": 0.450567823431191,
+          "ms": 150.70998699999836
+        },
+        {
+          "starts": 4,
+          "iterations": 2000,
+          "F": 0.45145274187006623,
+          "ms": 228.28633900000204
+        },
+        {
+          "starts": 8,
+          "iterations": 2000,
+          "F": 0.4558845151327747,
+          "ms": 355.04164799999853
+        },
+        {
+          "starts": 8,
+          "iterations": 5000,
+          "F": 0.4671251709597615,
+          "ms": 887.4928319999999
+        },
+        {
+          "starts": 30,
+          "iterations": 5000,
+          "F": 0.46846218925721145,
+          "ms": 3154.9902699999984
+        }
+      ],
+      "reference": {
+        "starts": 5,
+        "iterations": 100000,
+        "F": 0.47646192133967724
+      },
+      "timing": {
+        "load_ms": 9.525094000000536,
+        "solve_ms": 392.8464909999966,
+        "api_generate_ms": 443.96377499999835,
+        "api_confirm_ms": 96.1240080000025
+      }
+    }
+  },
+  "mutation": [
+    {
+      "planted": "Sai loại phòng",
+      "detected": true
+    },
+    {
+      "planted": "Giường không trống trước khi xếp",
+      "detected": true
+    },
+    {
+      "planted": "Phòng hoặc tòa không hoạt động",
+      "detected": true
+    },
+    {
+      "planted": "Phòng lẫn nam nữ (kể cả người đang ở)",
+      "detected": true
+    },
+    {
+      "planted": "Hồ sơ Đạt không được xếp giường",
+      "detected": true
+    },
+    {
+      "planted": "(không cài lỗi)",
+      "detected": false
+    }
+  ],
+  "shortage": {
+    "closed_rooms": 3,
+    "p6_demand": 148,
+    "p6_beds": 144,
+    "message": "POST /api/allocation-plans/generate: 409 {\"error\":\"Chưa thể xếp hết sinh viên. Phòng P6: 148 sinh viên (98 nam, 50 nữ), 144 giường trống; cần thêm ít nhất 1 phòng\"}",
+    "plans_saved": 0
+  },
+  "scaling": [
+    {
+      "n": 250,
+      "assigned": 250,
+      "borrowed": 0,
+      "largest_segment": 69,
+      "load_ms": 3.067188000000897,
+      "solve_ms": 97.4465710000004,
+      "greedy_f": 0.2796001702497238,
+      "sa_f": 0.306935182459736
+    },
+    {
+      "n": 500,
+      "problems": [
+        "Phòng P10: 170 sinh viên (135 nam, 35 nữ), 162 giường trống; cần thêm ít nhất 2 phòng"
+      ]
+    },
+    {
+      "n": 1000,
+      "assigned": 1000,
+      "borrowed": 0,
+      "largest_segment": 286,
+      "load_ms": 10.29957899999863,
+      "solve_ms": 397.4413730000015,
+      "greedy_f": 0.41193210990878965,
+      "sa_f": 0.4298291316117057
+    },
+    {
+      "n": 2000,
+      "assigned": 2000,
+      "borrowed": 2,
+      "largest_segment": 555,
+      "load_ms": 19.599136000004364,
+      "solve_ms": 1107.7285540000012,
+      "greedy_f": 0.47836823648802557,
+      "sa_f": 0.4915842884309469
+    },
+    {
+      "n": 4000,
+      "assigned": 4000,
+      "borrowed": 0,
+      "largest_segment": 1141,
+      "load_ms": 39.406951999997545,
+      "solve_ms": 3262.591321,
+      "greedy_f": 0.5426186156547455,
+      "sa_f": 0.5507372235873034
+    }
+  ]
+}

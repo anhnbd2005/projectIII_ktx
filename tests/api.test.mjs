@@ -107,9 +107,9 @@ test('API MVP: xác thực, phân quyền, CRUD phòng/giường, nộp/duyệt 
   }
   r=await request('GET','/api/fifo/DOT-QA',undefined,manager);
   assert.equal(r.status,200);
-  // Việc chọn hồ sơ nào thuộc thuật toán (selectApplications); ở đây chỉ kiểm tra đủ hồ sơ được liệt kê.
-  assert.equal(r.data.selected.length+r.data.waiting.length,3);
+  assert.equal(r.data.selected.length,3);
   assert.equal(r.data.approved_total,3);
+  assert.match(r.data.problems[0],/chỉ tiêu còn 2/,'3 hồ sơ Đạt, chỉ tiêu 2: phải lọc lại, không tự đưa ai vào danh sách chờ');
   assert.equal(r.data.ready_to_run,false,'Đợt đang mở, chỉ là danh sách sơ bộ');
 
   r=await request('PUT','/api/rounds/DOT-QA',{

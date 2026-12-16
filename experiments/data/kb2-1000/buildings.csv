@@ -1,0 +1,6 @@
+code,name,gender_policy,floors,status
+TN-M1,Tòa thử nghiệm M1,NAM,5,HOAT_DONG
+TN-M2,Tòa thử nghiệm M2,NAM,5,HOAT_DONG
+TN-M3,Tòa thử nghiệm M3,NAM,5,HOAT_DONG
+TN-F1,Tòa thử nghiệm F1,NU,5,HOAT_DONG
+TN-F2,Tòa thử nghiệm F2,NU,5,HOAT_DONG

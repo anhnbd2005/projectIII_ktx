@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createSession, expireSession, sessionCookie, clearSessionCookie, sessionUser, verifyPassword, hashPassword } from './auth.js';
 import { inTransaction } from './db.js';
 import { loadAllocationInput } from './allocation-data.js';
-import { runAllocation, selectApplications } from './allocation-engine.js';
+import { checkFeasibility, runAllocation } from './allocation-engine.js';
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -118,7 +118,7 @@ function studentView(db, codeValue) {
   return db.prepare('SELECT * FROM students WHERE code = ?').get(codeValue);
 }
 function roomsList(db) {
-  return db.prepare(`SELECT r.*, b.name AS building_name, b.gender_policy, t.name AS room_type_name, t.capacity,
+  return db.prepare(`SELECT r.*, b.name AS building_name, b.gender_policy, g.gender AS current_gender, t.name AS room_type_name, t.capacity,
     (SELECT COUNT(*) FROM beds be WHERE be.room_code = r.code) AS total_beds,
     (SELECT COUNT(*) FROM beds be WHERE be.room_code = r.code AND be.status IN ('GIU_CHO','DANG_O')) AS occupied_beds,
     (SELECT COUNT(*) FROM beds be WHERE be.room_code = r.code AND be.status = 'TRONG') AS free_beds,
@@ -126,6 +126,7 @@ function roomsList(db) {
       (SELECT COUNT(*) FROM beds be WHERE be.room_code=r.code AND be.status='TRONG') ELSE 0 END AS available_beds
     FROM rooms r JOIN buildings b ON b.code = r.building_code
     JOIN room_types t ON t.code = r.room_type_code
+    JOIN room_gender g ON g.room_code = r.code
     ORDER BY r.building_code, r.floor, r.code`).all();
 }
 function roundsList(db) {
@@ -178,7 +179,7 @@ function allocationPlan(db, planCode) {
 
 function allocationInput(db, round) {
   const input = loadAllocationInput(db, round);
-  return { ...input, ...selectApplications(input.eligible, input.beds, input.remainingQuota) };
+  return { ...input, problems: checkFeasibility(input.eligible, input.beds, input.remainingQuota) };
 }
 function normalizeBuilding(data) {
   return {
@@ -205,7 +206,8 @@ function normalizeRoom(db, data) {
     building_code: code(data.building_code,'Mã tòa'),
     room_type_code: code(data.room_type_code,'Mã loại phòng'),
     floor: intValue(data.floor,'Tầng',1,100),
-    status: choice(data.status ?? 'BINH_THUONG',['BINH_THUONG','BAO_TRI'],'Trạng thái phòng')
+    status: choice(data.status ?? 'BINH_THUONG',['BINH_THUONG','BAO_TRI'],'Trạng thái phòng'),
+    is_shared: intValue(data.is_shared ?? 1,'Dùng chung nam nữ',0,1)
   };
   const building = exists(db,'buildings',room.building_code);
   exists(db,'room_types',room.room_type_code);
@@ -344,7 +346,8 @@ export async function handleAPI(db, config, req, res) {
         const me = studentView(db, user.student_code);
         const byBuilding = db.prepare(`SELECT b.code, b.name, COUNT(*) AS free
           FROM beds be JOIN rooms r ON r.code = be.room_code JOIN buildings b ON b.code = r.building_code
-          WHERE be.status = 'TRONG' AND r.status = 'BINH_THUONG' AND b.status = 'HOAT_DONG' AND b.gender_policy = ?
+          JOIN room_gender g ON g.room_code = r.code
+          WHERE be.status = 'TRONG' AND r.status = 'BINH_THUONG' AND b.status = 'HOAT_DONG' AND g.gender = ?
           GROUP BY b.code ORDER BY length(b.code), b.code`).all(me?.gender || '');
         totals.my_gender = me?.gender || null;
         totals.beds_free_for_me = byBuilding.reduce((sum, b) => sum + b.free, 0);
@@ -524,13 +527,12 @@ export async function handleAPI(db, config, req, res) {
       const approved = db.prepare("SELECT COUNT(*) n FROM applications WHERE round_code=? AND status='DAT'").get(round.code).n;
       const pending = db.prepare(`SELECT COUNT(*) n FROM applications
         WHERE round_code=? AND status IN ('CHO_DUYET','CHO_BO_SUNG')`).get(round.code).n;
-      // Xem trước, không giữ giường. Dùng chung quy tắc chọn với bước tạo phương án.
+      // Xem trước, không giữ giường. Dùng chung điều kiện với bước tạo phương án.
       const source = allocationInput(db, round);
       return send(res,200,{round_code:round.code,quota:round.quota,approved_total:approved,
         pending_reviews:pending,confirmed_total:source.confirmed,remaining_quota:source.remainingQuota,
-        ready_to_run:round.status==='DA_DONG' && pending===0,
-        selected:source.selected,
-        waiting:source.waiting.map(item => ({...item.application, wait_reason:item.reason}))});
+        ready_to_run:round.status==='DA_DONG' && pending===0 && !source.problems.length,
+        selected:source.eligible, problems:source.problems});
     }
 
     if (method === 'GET' && path === '/api/allocation-plans') {
@@ -561,9 +563,10 @@ export async function handleAPI(db, config, req, res) {
       const starts = intValue(input.starts ?? 8, 'Tham số starts', 1, 30);
       const iterations = intValue(input.iterations ?? 2000, 'Tham số iterations', 10, 5000);
       const source = allocationInput(db,round);
-      if (!source.selected.length) bad('Không có hồ sơ nào được chọn để phân phòng');
+      if (!source.eligible.length) bad('Không có hồ sơ Đạt nào cần phân phòng');
+      if (source.problems.length) bad(`Chưa thể xếp hết sinh viên. ${source.problems.join('. ')}`,409);
       const result = runAllocation({
-        applications: source.selected,
+        applications: source.eligible,
         beds: source.beds,
         residents: source.residents,
         seed,
@@ -578,8 +581,7 @@ export async function handleAPI(db, config, req, res) {
           VALUES(?,?,'DU_KIEN',?,?,?,?,?,?,?,?,?,?,?,?)`)
           .run(planCode,round.code,seed,JSON.stringify(result.config),JSON.stringify(result.trace),
             result.score.compatScore,result.score.balanceScore,result.score.planScore,
-            source.eligible.length,source.selected.length,result.assignments.length,
-            result.unassigned.length+source.waiting.length,user.id,now);
+            source.eligible.length,source.eligible.length,result.assignments.length,0,user.id,now);
         const insert = db.prepare(`INSERT INTO allocation_details
           (plan_code,application_code,room_code,bed_code,status,compatibility_score,unassigned_reason)
           VALUES(?,?,?,?,?,?,?)`);
@@ -587,12 +589,9 @@ export async function handleAPI(db, config, req, res) {
           insert.run(planCode,item.application.code,item.bed.room_code,item.bed.code,
             'DA_XEP_DU_KIEN',item.compatibilityScore,null);
         }
-        for (const item of [...result.unassigned, ...source.waiting]) {
-          insert.run(planCode,item.application.code,null,null,'CHUA_XEP',null,item.reason);
-        }
         audit(db,user,'GENERATE_ALLOCATION_PLAN','allocation_plans',planCode,{
           round:round.code,seed,assigned:result.assignments.length,
-          unassigned:result.unassigned.length,waiting:source.waiting.length
+          borrowedRooms:result.trace.borrowed.map(item => item.room_code)
         });
       });
       return send(res,201,{message:'Đã tạo phương án dự kiến; chưa thay đổi trạng thái giường',item:allocationPlan(db,planCode)});
@@ -607,21 +606,23 @@ export async function handleAPI(db, config, req, res) {
         if (plan.status !== 'DU_KIEN') bad('Chỉ xác nhận phương án đang ở trạng thái Dự kiến');
         const details = db.prepare(`SELECT d.*, a.student_code, a.status AS application_status,
             a.room_type_code, s.gender, r.room_type_code AS actual_room_type,
-            b.gender_policy, be.status AS bed_status
+            be.room_code, be.status AS bed_status
           FROM allocation_details d
           JOIN applications a ON a.code=d.application_code
           JOIN students s ON s.code=a.student_code
           JOIN beds be ON be.code=d.bed_code
           JOIN rooms r ON r.code=be.room_code
-          JOIN buildings b ON b.code=r.building_code
           WHERE d.plan_code=? AND d.status='DA_XEP_DU_KIEN'
           ORDER BY d.id`).all(planCode);
         if (!details.length) bad('Phương án không có dòng hợp lệ để xác nhận');
+        // Đọc lại sau mỗi hợp đồng: người đầu tiên vào phòng trống quyết định giới tính của phòng.
+        const roomGender = db.prepare('SELECT gender, can_lend FROM room_gender WHERE room_code=?');
         for (const item of details) {
           if (item.application_status !== 'DAT') bad(`Hồ sơ ${item.application_code} không còn ở trạng thái Đạt`,409);
           if (item.bed_status !== 'TRONG') bad(`Giường ${item.bed_code} không còn trống`,409);
           if (item.room_type_code !== item.actual_room_type) bad(`Giường ${item.bed_code} sai loại phòng`,409);
-          if (item.gender !== item.gender_policy) bad(`Giường ${item.bed_code} sai giới tính tòa`,409);
+          const room = roomGender.get(item.room_code);
+          if (item.gender !== room.gender && !room.can_lend) bad(`Giường ${item.bed_code} sai giới tính phòng`,409);
           const active = db.prepare(`SELECT 1 FROM dorm_contracts WHERE student_code=?
             AND status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC')`).get(item.student_code);
           if (active) bad(`Sinh viên ${item.student_code} đã có hợp đồng hiệu lực`,409);
@@ -724,8 +725,8 @@ export async function handleAPI(db, config, req, res) {
       const payload=await bodyJSON(req);
       inTransaction(db,()=>{
         const row = normalizeRoom(db,payload);
-        db.prepare('INSERT INTO rooms(code,building_code,room_type_code,floor,status) VALUES(?,?,?,?,?)')
-          .run(row.code,row.building_code,row.room_type_code,row.floor,row.status);
+        db.prepare('INSERT INTO rooms(code,building_code,room_type_code,floor,status,is_shared) VALUES(?,?,?,?,?,?)')
+          .run(row.code,row.building_code,row.room_type_code,row.floor,row.status,row.is_shared);
         audit(db,user,'CREATE_ROOM','rooms',row.code);
       });
       return send(res,201,{message:'Đã tạo phòng'});
@@ -740,11 +741,15 @@ export async function handleAPI(db, config, req, res) {
         if ((row.building_code!==old.building_code || row.room_type_code!==old.room_type_code) &&
             db.prepare("SELECT COUNT(*) n FROM beds WHERE room_code=? AND status IN ('GIU_CHO','DANG_O')").get(old.code).n)
           bad('Không đổi tòa/loại phòng khi đã có người');
+        const current = db.prepare(`SELECT g.gender, b.gender_policy FROM room_gender g JOIN rooms r ON r.code=g.room_code
+          JOIN buildings b ON b.code=r.building_code WHERE r.code=?`).get(old.code);
+        if (!row.is_shared && current.gender!==current.gender_policy)
+          bad('Phòng đang có người khác giới tính của tòa, chưa thể tắt dùng chung');
         const count = db.prepare('SELECT COUNT(*) n FROM beds WHERE room_code=?').get(old.code).n;
         const type = exists(db,'room_types',row.room_type_code);
         if (count>type.capacity) bad('Loại phòng mới có sức chứa nhỏ hơn số giường hiện tại');
-        db.prepare('UPDATE rooms SET building_code=?,room_type_code=?,floor=?,status=? WHERE code=?')
-          .run(row.building_code,row.room_type_code,row.floor,row.status,old.code);
+        db.prepare('UPDATE rooms SET building_code=?,room_type_code=?,floor=?,status=?,is_shared=? WHERE code=?')
+          .run(row.building_code,row.room_type_code,row.floor,row.status,row.is_shared,old.code);
         audit(db,user,'UPDATE_ROOM','rooms',old.code);
       });
       return send(res,200,{message:'Đã cập nhật phòng'});
