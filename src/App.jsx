@@ -5,6 +5,7 @@ import { BuildingsPage, RoomTypesPage, RoomsPage, StudentsPage, RoundsPage, Dash
 import { ApplicationReviewPage, StudentRegistrationPage } from './pages/Applications.jsx';
 import { AllocationPage } from './pages/Allocation.jsx';
 import { OperationsPage, StudentServicesPage } from './pages/Operations.jsx';
+import { ContractsPage } from './pages/Contracts.jsx';
 import hustLogo from './assets/hust-logo.png';
 
 function Login({onSuccess}) {
@@ -87,7 +88,8 @@ const commonMenu = [
   ['dashboard','Tổng quan','◫'], ['buildings','Tòa nhà','▥'],
   ['types','Loại phòng','◈'], ['rooms','Phòng & giường','▦'],
   ['students','Sinh viên','♙'], ['rounds','Đợt đăng ký','▣'],
-  ['applications','Xét duyệt hồ sơ','✓'], ['allocation','Phân phòng','⇄'], ['audit','Nhật ký thao tác','⌗']
+  ['applications','Xét duyệt hồ sơ','✓'], ['allocation','Phân phòng','⇄'], ['contracts','Hợp đồng lưu trú','▤'],
+  ['audit','Nhật ký thao tác','⌗']
 ];
 const studentMenu = [['dashboard','Tổng quan','◫'],['apply','Đăng ký nội trú','✎'],['services','Dịch vụ nội trú','⌂']];
 const operationsMenu = [['dashboard','Vận hành – kế toán','▤']];
@@ -136,6 +138,7 @@ export default function App(){
   else if(view==='rounds')page=<RoundsPage {...props}/>;
   else if(view==='applications')page=<ApplicationReviewPage {...props}/>;
   else if(view==='allocation')page=<AllocationPage {...props}/>;
+  else if(view==='contracts')page=<ContractsPage {...props}/>;
   else page=<DashboardPage user={user}/>;
   return <Layout user={user} onLogout={logout} view={view} setView={setView}>{page}{toast && <div className={`toast ${toast.kind==='error'?'toast-error':''}`} role="status">{toast.message}</div>}</Layout>;
 }

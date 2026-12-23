@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setup } from './helpers.mjs';
+import { moveIn, setup } from './helpers.mjs';
+
 
 test('portal selection is verified against the account role',async t=>{
   const x=await setup();t.after(x.cleanup);
@@ -14,11 +15,7 @@ test('portal selection is verified against the account role',async t=>{
 
 test('operations can record utilities, create invoices and reconcile payment',async t=>{
   const x=await setup();t.after(x.cleanup);
-  const manager=x.db.prepare("SELECT id FROM accounts WHERE role='MANAGER'").get();
-  x.db.prepare("UPDATE applications SET status='DAT' WHERE code='HS-DEMO-01'").run();
-  x.db.prepare("UPDATE beds SET status='DANG_O' WHERE code='B10-101-1'").run();
-  x.db.prepare(`INSERT INTO dorm_contracts(code,application_code,student_code,bed_code,status,created_by,created_at)
-    VALUES('HD-TEST','HS-DEMO-01','SV001','B10-101-1','CON_HIEU_LUC',?,?)`).run(manager.id,new Date().toISOString());
+  await moveIn(x,await x.login('canbo@ktx.local','Canbo@123456'));
   const operations=await x.login('vanhanh@ktx.local','Vanhanh@123456');
   let r=await x.request('POST','/api/meter-readings',{
     room_code:'B10-101',period:'2026-11',electricity_start:100,electricity_end:130,
@@ -42,9 +39,10 @@ test('operations can record utilities, create invoices and reconcile payment',as
 
 test('student submits maintenance request; operations handles it; manager cannot use operations API',async t=>{
   const x=await setup();t.after(x.cleanup);
+  await moveIn(x,await x.login('canbo@ktx.local','Canbo@123456'));
   const student=await x.login('sv01@ktx.local','Sinhvien@123456');
-  let r=await x.request('POST','/api/maintenance-requests',{room_code:'B10-101',description:'Đèn trong phòng không hoạt động'},student);
-  assert.equal(r.status,201);
+  let r=await x.request('POST','/api/maintenance-requests',{description:'Đèn trong phòng không hoạt động'},student);
+  assert.equal(r.status,201,JSON.stringify(r.data));
   const code=r.data.code;
   const operations=await x.login('vanhanh@ktx.local','Vanhanh@123456');
   for(const endpoint of ['/api/students','/api/applications','/api/rounds','/api/beds','/api/audit']) {
@@ -55,6 +53,7 @@ test('student submits maintenance request; operations handles it; manager cannot
   assert.equal(r.status,200);
   r=await x.request('GET','/api/maintenance-requests',undefined,student);
   assert.equal(r.data.items[0].status,'DA_HOAN_THANH');
+  assert.equal(r.data.items[0].room_code,'B10-101','phòng lấy theo hợp đồng đang ở');
   const manager=await x.login('canbo@ktx.local','Canbo@123456');
   r=await x.request('GET','/api/operations/overview',undefined,manager);
   assert.equal(r.status,403);

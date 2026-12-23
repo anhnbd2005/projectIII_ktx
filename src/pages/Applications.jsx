@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api, dateTime, label, money } from '../api.js';
 import { Button, Empty, ErrorBanner, Field, Hint, Loading, Panel, Section, Table, Tag, TimeCell } from '../components/UI.jsx';
 import { useResources } from '../hooks.js';
+import { MyStayPanel } from './Contracts.jsx';
 
 export function ApplicationReviewPage({notify}) {
   const {data,loading,error,reload}=useResources(['/api/rounds','/api/applications']);
@@ -62,8 +63,10 @@ export function ApplicationReviewPage({notify}) {
 }
 
 export function StudentRegistrationPage({notify,user}) {
-  const paths=['/api/rounds','/api/room-types','/api/applications'];
+  const paths=['/api/rounds','/api/room-types','/api/applications','/api/contracts'];
   const {data,loading,error,reload}=useResources(paths);
+  const contracts=data['/api/contracts']||[];
+  const contractOf=new Map(contracts.map(c=>[c.application_code,c]));
   const rounds=data['/api/rounds']||[],types=[...(data['/api/room-types']||[])].sort((a,b)=>a.capacity-b.capacity||b.monthly_fee-a.monthly_fee),applications=data['/api/applications']||[];
   const [profile,setProfile]=useState(null);
   const [form,setForm]=useState({round_code:'',room_type_code:'',evidence:''});
@@ -85,6 +88,7 @@ export function StudentRegistrationPage({notify,user}) {
   }catch(e){notify(e.message,'error');}finally{setSaving(false);}}
   return <Section title="Đăng ký nội trú" subtitle="Chọn đợt đăng ký còn mở, nộp nguyện vọng loại phòng và theo dõi hồ sơ của bạn.">
     {profile&&<Panel className="student-info" title="Thông tin sinh viên"><div className="student-summary"><div><span>Mã sinh viên</span><strong>{profile.code}</strong></div><div><span>Họ và tên</span><strong>{profile.full_name}</strong></div><div><span>Giới tính</span><strong>{label(profile.gender)}</strong></div><div><span>Nhóm đăng ký</span><strong>{label(profile.priority_group)}</strong></div></div></Panel>}
+    {!loading&&<MyStayPanel contracts={contracts}/>}
     <Panel title="Nộp hồ sơ đăng ký mới" subtitle="Mỗi sinh viên chỉ nộp một hồ sơ trong một đợt."><ErrorBanner message={error}/>{loading?<Loading/>:notSubmitted.length===0?<Empty message="Hiện không có đợt mở phù hợp, hoặc bạn đã nộp hồ sơ cho các đợt đó."/>:<form onSubmit={submit}>
       <div className="form-grid">
         <Field label="Đợt đăng ký" required><select required value={form.round_code} onChange={e=>setForm({...form,round_code:e.target.value})}><option value="">Chọn đợt</option>{notSubmitted.map(r=><option key={r.code} value={r.code}>{r.title} · {label(r.allowed_group)} · hạn {dateTime(r.closes_at)}</option>)}</select></Field>
@@ -95,8 +99,8 @@ export function StudentRegistrationPage({notify,user}) {
       <Hint>Hồ sơ đạt là hồ sơ đủ điều kiện xét phân phòng. Kết quả phòng và giường sẽ được cập nhật sau khi phương án được xác nhận.</Hint>
     </form>}</Panel>
     {supplement&&<Panel title={`Bổ sung hồ sơ ${supplement}`} className="accent-panel"><form onSubmit={sendSupplement}><Field label="Minh chứng / thông tin bổ sung" required><textarea required rows={3} value={supplementText} onChange={e=>setSupplementText(e.target.value)} maxLength={255}/></Field><div className="form-actions"><Button type="submit" disabled={saving}>Gửi lại hồ sơ</Button><Button variant="quiet" onClick={()=>setSupplement(null)}>Hủy</Button></div></form></Panel>}
-    <Panel title="Hồ sơ của tôi"><Table headers={['Đợt đăng ký','Loại phòng','Nộp lúc','Kết quả xét duyệt','Thao tác']} empty={!applications.length}>
-      {applications.map(a=><tr key={a.code}><td><strong>{a.round_title}</strong><small className="subcell">{a.code}</small></td><td>{a.room_type_name}</td><td>{dateTime(a.submitted_at)}</td><td><Tag value={a.status}/>{a.review_reason&&<small className="subcell">{a.review_reason}</small>}</td><td>{a.status==='CHO_BO_SUNG'?<Button variant="soft" onClick={()=>{setSupplement(a.code);setSupplementText(a.evidence||'');}}>Bổ sung</Button>:<span className="muted">—</span>}</td></tr>)}
+    <Panel title="Hồ sơ của tôi"><Table headers={['Đợt đăng ký','Loại phòng','Nộp lúc','Kết quả xét duyệt','Phòng / giường','Thao tác']} empty={!applications.length}>
+      {applications.map(a=><tr key={a.code}><td><strong>{a.round_title}</strong><small className="subcell">{a.code}</small></td><td>{a.room_type_name}</td><td>{dateTime(a.submitted_at)}</td><td><Tag value={a.status}/>{a.review_reason&&<small className="subcell">{a.review_reason}</small>}</td><td>{contractOf.has(a.code)?<><strong>{contractOf.get(a.code).room_code}</strong><small className="subcell">Giường {contractOf.get(a.code).bed_number} · {label(contractOf.get(a.code).status)}</small></>:<span className="muted">{a.status==='DAT'?'Chờ phân phòng':'—'}</span>}</td><td>{a.status==='CHO_BO_SUNG'?<Button variant="soft" onClick={()=>{setSupplement(a.code);setSupplementText(a.evidence||'');}}>Bổ sung</Button>:<span className="muted">—</span>}</td></tr>)}
     </Table></Panel>
   </Section>;
 }

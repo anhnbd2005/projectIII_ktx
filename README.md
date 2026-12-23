@@ -56,16 +56,24 @@ Dữ liệu mẫu (tên, quê quán… đều là giả lập) còn có đợt *
 - **Sinh viên:** thêm/sửa hồ sơ sinh viên và tài khoản; trường/khoa, ngành, tỉnh và xã phường chọn từ danh mục; điểm rèn luyện được để trống (tân sinh viên).
 - **Đợt đăng ký:** thời gian mở/đóng, học kỳ, chỉ tiêu, nhóm đối tượng (tất cả / UT1 / UT2 / UT3 / thường); không đổi chỉ tiêu khi đã có hồ sơ; không mở lại đợt đã đóng.
 - **Xét duyệt hồ sơ:** Đạt / Không đạt / Chờ bổ sung (kèm lý do); xem danh sách hồ sơ Đạt của từng đợt và trạng thái sẵn sàng phân phòng (đợt đã đóng, không còn hồ sơ chờ duyệt, đủ chỗ cho mọi hồ sơ).
-- **Phân phòng:** giao diện tạo phương án *Dự kiến* (gọi thuật toán), xem kết quả từng sinh viên, xác nhận phương án, hủy hợp đồng khi sinh viên không nhận phòng (`POST /api/contracts/:code/cancel`).
-- **Nhật ký thao tác:** ghi lại các thao tác quan trọng (tạo/sửa dữ liệu, xét duyệt, tạo/xác nhận phương án, hủy hợp đồng…) kèm người thực hiện.
+- **Phân phòng:** giao diện tạo phương án *Dự kiến* (gọi thuật toán), xem kết quả từng sinh viên, xác nhận phương án → tạo hợp đồng *Chờ nhận phòng*, giữ giường.
+- **Hợp đồng lưu trú:** danh sách hợp đồng, lọc theo trạng thái / đợt, tìm theo sinh viên hoặc phòng.
+  - *Nhận phòng:* Chờ nhận phòng → Còn hiệu lực, giường Giữ chỗ → Đang ở.
+  - *Hủy* (sinh viên không đến, phải ghi lý do): Chờ nhận phòng → Đã hủy, giường → Trống.
+  - *Thanh lý* (trả phòng, phải ghi lý do): Còn hiệu lực → Đã thanh lý, giường → Trống. Không cho thanh lý khi sinh viên còn hóa đơn chưa thanh toán.
+  - Lưu thời điểm, người thực hiện và lý do trên hợp đồng.
+- **Nhật ký thao tác:** ghi lại các thao tác quan trọng (tạo/sửa dữ liệu, xét duyệt, tạo/xác nhận phương án, nhận phòng, hủy, thanh lý…) kèm người thực hiện.
 
 ### Sinh viên
 - **Tổng quan:** số giường trống phù hợp giới tính của mình, chia theo tòa.
 - **Đăng ký nội trú:** mỗi đợt một hồ sơ, chọn loại phòng (kèm giá và định mức), ghi minh chứng; bổ sung khi cán bộ yêu cầu; thời điểm nộp do server ghi và không đổi khi bổ sung.
-- **Dịch vụ nội trú:** xem hóa đơn, gửi yêu cầu sửa chữa.
+- **Chỗ ở của tôi:** phòng, giường, nhà và trạng thái hợp đồng sau khi phương án được xác nhận; bảng hồ sơ có cột phòng / giường.
+- **Dịch vụ nội trú:** xem hóa đơn (kèm hạn nộp, tổng còn nợ); gửi yêu cầu sửa chữa chọn loại sự cố (điện, nước, nội thất, thiết bị, mạng, khác) và mức độ (thông thường / khẩn cấp). Chỉ sinh viên đã nhận phòng mới gửi được, phòng lấy theo hợp đồng đang ở. Tự hủy được yêu cầu chưa được tiếp nhận.
 
 ### Vận hành – kế toán
-- Ghi chỉ số điện nước theo phòng và kỳ → lập hóa đơn (tiền phòng + điện, nước vượt định mức) cho sinh viên đang ở; đối soát thanh toán; tiếp nhận và xử lý yêu cầu sửa chữa.
+- **Điện nước:** ghi chỉ số theo phòng và kỳ → lập hóa đơn (tiền phòng + điện, nước vượt định mức) cho sinh viên đã nhận phòng. Chỉ số đầu kỳ tự điền từ chỉ số cuối kỳ trước và không được nhỏ hơn. Mỗi phòng mỗi kỳ ghi một lần; ghi sai thì xóa rồi ghi lại (xóa kèm hóa đơn chưa thu, không xóa được khi đã thu tiền).
+- **Hóa đơn:** mã `HOADON-<kỳ>-<mã SV>`; hóa đơn chưa thu quá hạn nộp tự chuyển *Quá hạn*; xác nhận đã thu, hoàn tác khi bấm nhầm; lọc theo trạng thái.
+- **Sửa chữa:** yêu cầu còn mở và khẩn cấp lên đầu; trạng thái chỉ đi tiếp (Mới → Đã tiếp nhận → Đang xử lý → Hoàn thành / Từ chối), không lùi; yêu cầu đã kết thúc hoặc đã hủy không sửa được.
 
 ## 5. Thuật toán phân phòng
 
@@ -132,8 +140,9 @@ Cấu trúc bảng nằm trong `server/db/migrations/`, mỗi file chạy **mộ
 | `006_allocation_reference.sql` | Vùng, tỉnh thành, tên tỉnh cũ; ngành học của sinh viên |
 | `007_catalog.sql` | Trường/khoa, ngành, xã phường; liên kết sinh viên với danh mục |
 | `008_shared_rooms.sql` | Phòng trống dùng chung cho nam và nữ; giới tính hiện tại của phòng |
+| `009_contract_lifecycle.sql` | Thời điểm nhận phòng, kết thúc, lý do trên hợp đồng; loại sự cố, mức độ, trạng thái *Đã hủy* cho yêu cầu sửa chữa |
 
-**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `009_....sql`, chạy `npm run db:migrate` và `npm test`.
+**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `010_....sql`, chạy `npm run db:migrate` và `npm test`.
 
 ## 8. Cấu trúc thư mục
 
@@ -143,9 +152,9 @@ app-local/
 │   ├── App.jsx               # Đăng nhập, bố cục, menu theo vai trò
 │   ├── api.js                # Gọi API, nhãn tiếng Việt, định dạng tiền/ngày
 │   ├── components/UI.jsx     # Thành phần giao diện dùng chung
-│   └── pages/                # AdminBasics, Applications, Allocation, Operations
+│   └── pages/                # AdminBasics, Applications, Allocation, Contracts, Operations
 ├── server/
-│   ├── db/migrations/        # 001 → 008
+│   ├── db/migrations/        # 001 → 009
 │   ├── scripts/              # init, seed, backup, status, check
 │   └── src/
 │       ├── index.js          # HTTP server
@@ -163,6 +172,6 @@ app-local/
 
 ## 9. Trạng thái test
 
-`npm test`: 41 test, tất cả đạt.
+`npm test`: 51 test, tất cả đạt.
 
 `npm run test:scenarios` chạy 59 kịch bản của thuật toán phân phòng và ghi kết quả vào `docs/KICH-BAN-TEST.md`.

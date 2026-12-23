@@ -42,3 +42,14 @@ export async function setup() {
   }
   return {db,filename,directory,request,login,cleanup};
 }
+
+/** Giả lập bước xác nhận phân phòng (hợp đồng Chờ nhận phòng, giường Giữ chỗ) rồi nhận phòng qua API. */
+export async function moveIn(x,manager,{application='HS-DEMO-01',student='SV001',bed='B10-101-1',contract='HD-TEST'}={}) {
+  const managerId=x.db.prepare("SELECT id FROM accounts WHERE role='MANAGER'").get().id;
+  x.db.prepare("UPDATE applications SET status='DAT' WHERE code=?").run(application);
+  x.db.prepare("UPDATE beds SET status='GIU_CHO' WHERE code=?").run(bed);
+  x.db.prepare(`INSERT INTO dorm_contracts(code,application_code,student_code,bed_code,status,created_by,created_at)
+    VALUES(?,?,?,?,'CHO_NHAN_PHONG',?,?)`).run(contract,application,student,bed,managerId,new Date().toISOString());
+  const r=await x.request('POST',`/api/contracts/${contract}/check-in`,{},manager);
+  if(r.status!==200)throw Error(JSON.stringify(r.data));
+}

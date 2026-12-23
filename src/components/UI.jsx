@@ -17,9 +17,9 @@ export function Button({children,variant='primary',type='button',className='',..
   return <button className={`btn btn-${variant} ${className}`.trim()} type={type} {...rest}>{children}</button>;
 }
 export function Tag({value}) {
-  const positive = ['DAT','TRONG','BINH_THUONG','HOAT_DONG','DANG_MO','DA_THANH_TOAN','DA_HOAN_THANH'];
-  const attention = ['CHO_DUYET','CHO_BO_SUNG','GIU_CHO','BAO_TRI','SAP_MO','CHUA_THANH_TOAN','MOI','DA_TIEP_NHAN','DANG_XU_LY'];
-  const style = positive.includes(value) ? 'good' : attention.includes(value) ? 'wait' : ['KHONG_DAT','SUA_CHUA','QUA_HAN','TU_CHOI'].includes(value) ? 'bad' : 'muted';
+  const positive = ['DAT','TRONG','BINH_THUONG','HOAT_DONG','DANG_MO','DA_THANH_TOAN','DA_HOAN_THANH','CON_HIEU_LUC'];
+  const attention = ['CHO_DUYET','CHO_BO_SUNG','GIU_CHO','BAO_TRI','SAP_MO','CHUA_THANH_TOAN','MOI','DA_TIEP_NHAN','DANG_XU_LY','CHO_NHAN_PHONG'];
+  const style = positive.includes(value) ? 'good' : attention.includes(value) ? 'wait' : ['KHONG_DAT','SUA_CHUA','QUA_HAN','TU_CHOI','KHAN'].includes(value) ? 'bad' : 'muted';
   return <span className={`tag tag-${style}`}>{label(value)}</span>;
 }
 export function Empty({message='Chưa có dữ liệu phù hợp'}) {return <div className="empty"><span className="empty-icon">⌁</span><p>{message}</p></div>;}

@@ -23,8 +23,12 @@ export const statusText = {
   DA_XEP_DU_KIEN: 'Đã xếp dự kiến', CHUA_XEP: 'Chưa xếp', DA_CHOT: 'Đã chốt',
   CHUA_THANH_TOAN: 'Chưa thanh toán', DA_THANH_TOAN: 'Đã thanh toán', QUA_HAN: 'Quá hạn',
   MOI: 'Mới gửi', DA_TIEP_NHAN: 'Đã tiếp nhận', DANG_XU_LY: 'Đang xử lý',
-  DA_HOAN_THANH: 'Đã hoàn thành', TU_CHOI: 'Từ chối'
+  DA_HOAN_THANH: 'Đã hoàn thành', TU_CHOI: 'Từ chối',
+  CHO_NHAN_PHONG: 'Chờ nhận phòng', CON_HIEU_LUC: 'Còn hiệu lực', DA_THANH_LY: 'Đã thanh lý',
+  DIEN: 'Điện', NUOC: 'Nước', NOI_THAT: 'Nội thất', THIET_BI: 'Thiết bị', MANG: 'Mạng internet', KHAC: 'Khác',
+  KHAN: 'Khẩn cấp'
 };
+export const maintenanceCategories = ['DIEN','NUOC','NOI_THAT','THIET_BI','MANG','KHAC'];
 export const label = value => statusText[value] || value || '—';
 export const money = value => `${new Intl.NumberFormat('vi-VN').format(value ?? 0)} đ`;
 export const dateTime = value => value ? new Date(value).toLocaleString('vi-VN') : '—';
