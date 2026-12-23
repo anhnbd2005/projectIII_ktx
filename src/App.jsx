@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, label, dateTime } from './api.js';
+import { api, auditActions, auditDetail, auditEntities, label, dateTime } from './api.js';
 import { Button, ErrorBanner, Field, Panel, Section, Table } from './components/UI.jsx';
 import { BuildingsPage, RoomTypesPage, RoomsPage, StudentsPage, RoundsPage, DashboardPage } from './pages/AdminBasics.jsx';
 import { ApplicationReviewPage, StudentRegistrationPage } from './pages/Applications.jsx';
@@ -72,14 +72,35 @@ function ChangePasswordPage({onDone}) {
   </Section>;
 }
 function AuditPage() {
-  const [items,setItems]=useState([]);
-  const [error,setError]=useState('');
-  useEffect(()=>{api('GET','/api/audit?limit=60').then(r=>setItems(r.items)).catch(e=>setError(e.message));},[]);
-  return <Section title="Nhật ký thao tác" subtitle="Theo dõi các thay đổi và quyết định nghiệp vụ quan trọng.">
-    <Panel title="Hoạt động gần đây"><ErrorBanner message={error}/>
-      <Table headers={['Thời điểm','Thao tác','Loại dữ liệu','Mã','Thông tin']} empty={!items.length}>
-        {items.map(a=><tr key={a.id}><td>{dateTime(a.occurred_at)}</td><td>{a.action}</td><td>{a.entity_type}</td><td>{a.entity_code}</td><td>{a.metadata||'—'}</td></tr>)}
+  const [items,setItems]=useState([]),[hasMore,setHasMore]=useState(false);
+  const [entity,setEntity]=useState(''),[search,setSearch]=useState(''),[query,setQuery]=useState('');
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  async function load(before){
+    setBusy(true);setError('');
+    try{
+      const params=new URLSearchParams({limit:'50'});
+      if(entity)params.set('entity',entity);if(query)params.set('q',query);if(before)params.set('before',before);
+      const r=await api('GET',`/api/audit?${params}`);
+      setItems(prev=>before?[...prev,...r.items]:r.items);setHasMore(r.has_more);
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  useEffect(()=>{void load();},[entity,query]);
+  return <Section title="Nhật ký thao tác" subtitle="Theo dõi ai đã thay đổi gì: dữ liệu, xét duyệt, phân phòng, hợp đồng, hóa đơn.">
+    <Panel title="Hoạt động"><ErrorBanner message={error}/>
+      <form className="filter-row" onSubmit={e=>{e.preventDefault();setQuery(search.trim());}}>
+        <Field label="Loại dữ liệu"><select value={entity} onChange={e=>setEntity(e.target.value)}><option value="">Tất cả</option>{Object.entries(auditEntities).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
+        <Field label="Tìm theo mã hoặc email người thực hiện"><input value={search} onChange={e=>setSearch(e.target.value)} onBlur={()=>setQuery(search.trim())} placeholder="VD: HS-DEMO-01, canbo@ktx.local"/></Field>
+      </form>
+      <Table headers={['Thời điểm','Người thực hiện','Thao tác','Đối tượng','Chi tiết']} empty={!items.length&&!busy}>
+        {items.map(a=><tr key={a.id}>
+          <td className="nowrap">{dateTime(a.occurred_at)}</td>
+          <td>{a.actor_name||'—'}<small className="subcell">{a.actor_email?`${a.actor_email} · ${label(a.actor_role)}`:'Hệ thống'}</small></td>
+          <td>{auditActions[a.action]||a.action}</td>
+          <td><strong>{a.entity_code}</strong><small className="subcell">{auditEntities[a.entity_type]||a.entity_type}</small></td>
+          <td>{auditDetail(a.metadata)}</td>
+        </tr>)}
       </Table>
+      {hasMore&&<div className="form-actions"><Button variant="outline" disabled={busy} onClick={()=>load(items.at(-1)?.id)}>{busy?'Đang tải…':'Xem thêm'}</Button></div>}
     </Panel>
   </Section>;
 }

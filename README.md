@@ -47,32 +47,39 @@ Dữ liệu mẫu (tên, quê quán… đều là giả lập) còn có đợt *
 
 ### Chung
 - Đăng nhập theo cổng (sinh viên / cán bộ quản lý / vận hành – kế toán), mật khẩu băm scrypt, phiên đăng nhập bằng cookie HttpOnly, phân quyền ở mọi API, đổi mật khẩu.
+- Sai mật khẩu 5 lần liên tiếp (cùng email, cùng máy) thì tạm khóa đăng nhập 15 phút.
 
 ### Cán bộ quản lý
-- **Tổng quan:** số sinh viên, tòa, phòng, giường trống, đợt đang mở, hồ sơ chờ xử lý; danh sách đợt gần đây.
-- **Tòa nhà:** thêm/sửa tòa (giới tính, số tầng, trạng thái); hiển thị số phòng và giường trống/tổng; không cho đổi giới tính tòa đã có phòng.
+- **Tổng quan:** số sinh viên, tòa, phòng, giường trống, đợt đang mở, hồ sơ chờ xử lý, hợp đồng chờ nhận phòng / đang ở / hết hạn, hóa đơn quá hạn, yêu cầu sửa chữa đang mở; danh sách đợt gần đây.
+- **Tòa nhà:** thêm/sửa tòa (giới tính, số tầng, trạng thái); hiển thị số phòng và giường trống/tổng; không cho đổi giới tính tòa đã có phòng; không chuyển tòa đang có người sang *Sửa chữa*.
 - **Loại phòng:** sức chứa, tiền ở/tháng, định mức điện nước; không cho giảm sức chứa dưới số giường đã tạo.
-- **Phòng & giường:** tạo phòng (tầng không vượt số tầng của tòa), tạo giường (không vượt sức chứa, không trùng số giường); chỉ đặt tay trạng thái Trống/Bảo trì; hiển thị giường trống/sức chứa.
-- **Sinh viên:** thêm/sửa hồ sơ sinh viên và tài khoản; trường/khoa, ngành, tỉnh và xã phường chọn từ danh mục; điểm rèn luyện được để trống (tân sinh viên).
+- **Phòng & giường:** tạo phòng (tầng không vượt số tầng của tòa), tạo giường (không vượt sức chứa, không trùng số giường); chỉ đặt tay trạng thái Trống/Bảo trì; không đưa phòng đang có người vào bảo trì; hiển thị giường trống/sức chứa.
+- **Sinh viên:** thêm/sửa hồ sơ sinh viên và tài khoản; trường/khoa, ngành, tỉnh và xã phường chọn từ danh mục; điểm rèn luyện được để trống (tân sinh viên); không đổi giới tính khi sinh viên đang ở hoặc đang được giữ giường.
 - **Đợt đăng ký:** thời gian mở/đóng, học kỳ, chỉ tiêu, nhóm đối tượng (tất cả / UT1 / UT2 / UT3 / thường); không đổi chỉ tiêu khi đã có hồ sơ; không mở lại đợt đã đóng.
+  - *Thời hạn hợp đồng* (từ tháng – đến tháng) tự điền theo học kỳ: HK1 tháng 9 → tháng 1 năm sau, HK2 tháng 2 → 6, HK hè tháng 7 → 8; sửa được cho đến khi đợt có hợp đồng.
 - **Xét duyệt hồ sơ:** Đạt / Không đạt / Chờ bổ sung (kèm lý do); xem danh sách hồ sơ Đạt của từng đợt và trạng thái sẵn sàng phân phòng (đợt đã đóng, không còn hồ sơ chờ duyệt, đủ chỗ cho mọi hồ sơ).
+  - Cảnh báo khi số hồ sơ Đạt vượt chỉ tiêu; *thu hồi Đạt* (kèm lý do) với hồ sơ chưa có hợp đồng để lọc lại — các phương án dự kiến của đợt bị hủy để lập lại.
+  - Không duyệt Đạt cho sinh viên đang có hợp đồng.
 - **Phân phòng:** giao diện tạo phương án *Dự kiến* (gọi thuật toán), xem kết quả từng sinh viên, xác nhận phương án → tạo hợp đồng *Chờ nhận phòng*, giữ giường.
-- **Hợp đồng lưu trú:** danh sách hợp đồng, lọc theo trạng thái / đợt, tìm theo sinh viên hoặc phòng.
-  - *Nhận phòng:* Chờ nhận phòng → Còn hiệu lực, giường Giữ chỗ → Đang ở.
+- **Hợp đồng lưu trú:** danh sách hợp đồng kèm thời hạn (chép từ đợt khi xác nhận phân phòng), lọc theo trạng thái / đợt / đã hết hạn, tìm theo sinh viên hoặc phòng.
+  - *Nhận phòng:* Chờ nhận phòng → Còn hiệu lực, giường Giữ chỗ → Đang ở. Không nhận phòng khi hợp đồng đã hết thời hạn.
   - *Hủy* (sinh viên không đến, phải ghi lý do): Chờ nhận phòng → Đã hủy, giường → Trống.
-  - *Thanh lý* (trả phòng, phải ghi lý do): Còn hiệu lực → Đã thanh lý, giường → Trống. Không cho thanh lý khi sinh viên còn hóa đơn chưa thanh toán.
+  - *Thanh lý* (trả phòng, phải ghi lý do): Còn hiệu lực → Đã thanh lý, giường → Trống. Hệ thống tự lập hóa đơn tiền phòng các tháng chưa tính (kể cả tháng trả phòng); chỉ thanh lý khi đã thu hết.
+  - *Thanh lý hàng loạt* các hợp đồng đã hết thời hạn; người còn nợ được giữ lại.
   - Lưu thời điểm, người thực hiện và lý do trên hợp đồng.
-- **Nhật ký thao tác:** ghi lại các thao tác quan trọng (tạo/sửa dữ liệu, xét duyệt, tạo/xác nhận phương án, nhận phòng, hủy, thanh lý…) kèm người thực hiện.
+- **Nhật ký thao tác:** ghi lại các thao tác quan trọng (tạo/sửa dữ liệu, xét duyệt, tạo/xác nhận phương án, nhận phòng, hủy, thanh lý, hóa đơn…); hiển thị người thực hiện, tên thao tác và chi tiết bằng tiếng Việt; lọc theo loại dữ liệu, tìm theo mã hoặc email; xem thêm theo trang.
 
 ### Sinh viên
 - **Tổng quan:** số giường trống phù hợp giới tính của mình, chia theo tòa.
-- **Đăng ký nội trú:** mỗi đợt một hồ sơ, chọn loại phòng (kèm giá và định mức), ghi minh chứng; bổ sung khi cán bộ yêu cầu; thời điểm nộp do server ghi và không đổi khi bổ sung.
-- **Chỗ ở của tôi:** phòng, giường, nhà và trạng thái hợp đồng sau khi phương án được xác nhận; bảng hồ sơ có cột phòng / giường.
+- **Đăng ký nội trú:** mỗi đợt một hồ sơ, chọn loại phòng (kèm giá và định mức), ghi minh chứng; bổ sung khi cán bộ yêu cầu; thời điểm nộp do server ghi và không đổi khi bổ sung; tự rút hồ sơ khi chưa có kết quả. Sinh viên đang có hợp đồng không đăng ký thêm được.
+- **Chỗ ở của tôi:** phòng, giường, nhà, trạng thái và thời hạn hợp đồng sau khi phương án được xác nhận; bảng hồ sơ có cột phòng / giường.
 - **Dịch vụ nội trú:** xem hóa đơn (kèm hạn nộp, tổng còn nợ); gửi yêu cầu sửa chữa chọn loại sự cố (điện, nước, nội thất, thiết bị, mạng, khác) và mức độ (thông thường / khẩn cấp). Chỉ sinh viên đã nhận phòng mới gửi được, phòng lấy theo hợp đồng đang ở. Tự hủy được yêu cầu chưa được tiếp nhận.
 
 ### Vận hành – kế toán
-- **Điện nước:** ghi chỉ số theo phòng và kỳ → lập hóa đơn (tiền phòng + điện, nước vượt định mức) cho sinh viên đã nhận phòng. Chỉ số đầu kỳ tự điền từ chỉ số cuối kỳ trước và không được nhỏ hơn. Mỗi phòng mỗi kỳ ghi một lần; ghi sai thì xóa rồi ghi lại (xóa kèm hóa đơn chưa thu, không xóa được khi đã thu tiền).
-- **Hóa đơn:** mã `HOADON-<kỳ>-<mã SV>`; hóa đơn chưa thu quá hạn nộp tự chuyển *Quá hạn*; xác nhận đã thu, hoàn tác khi bấm nhầm; lọc theo trạng thái.
+- **Tính tiền theo tháng:** mỗi sinh viên một hóa đơn mỗi tháng = tiền phòng đủ tháng + điện, nước vượt định mức. Tháng phải trả: từ tháng nhận phòng (không sớm hơn tháng bắt đầu hợp đồng) đến tháng kết thúc hợp đồng. Không ghi nhận / lập hóa đơn cho tháng chưa tới.
+- **Lập hóa đơn tiền phòng tháng:** lập cho mọi sinh viên phải trả tháng đó mà chưa có hóa đơn (phòng chưa ghi điện nước vẫn thu tiền phòng); không lập trùng.
+- **Điện nước:** ghi chỉ số theo phòng và tháng; phần vượt định mức chia đều cho sinh viên phải trả tiền tháng đó và cộng vào hóa đơn tháng (tạo hóa đơn nếu chưa có). Chỉ số đầu tự điền từ tháng trước và không được nhỏ hơn. Mỗi phòng mỗi tháng ghi một lần; ghi sai thì xóa rồi ghi lại (bỏ tiền điện nước khỏi hóa đơn, giữ tiền phòng; không xóa được khi đã thu tiền).
+- **Hóa đơn:** mã `HOADON-<tháng>-<mã SV>`; hóa đơn chưa thu quá hạn nộp tự chuyển *Quá hạn*; xác nhận đã thu, hoàn tác khi bấm nhầm; lọc theo trạng thái.
 - **Sửa chữa:** yêu cầu còn mở và khẩn cấp lên đầu; trạng thái chỉ đi tiếp (Mới → Đã tiếp nhận → Đang xử lý → Hoàn thành / Từ chối), không lùi; yêu cầu đã kết thúc hoặc đã hủy không sửa được.
 
 ## 5. Thuật toán phân phòng
@@ -141,8 +148,9 @@ Cấu trúc bảng nằm trong `server/db/migrations/`, mỗi file chạy **mộ
 | `007_catalog.sql` | Trường/khoa, ngành, xã phường; liên kết sinh viên với danh mục |
 | `008_shared_rooms.sql` | Phòng trống dùng chung cho nam và nữ; giới tính hiện tại của phòng |
 | `009_contract_lifecycle.sql` | Thời điểm nhận phòng, kết thúc, lý do trên hợp đồng; loại sự cố, mức độ, trạng thái *Đã hủy* cho yêu cầu sửa chữa |
+| `010_contract_term.sql` | Thời hạn hợp đồng (từ tháng – đến tháng) trên đợt đăng ký và hợp đồng |
 
-**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `010_....sql`, chạy `npm run db:migrate` và `npm test`.
+**Không sửa file migration đã có.** Muốn đổi cấu trúc: `npm run db:backup`, tạo file mới `011_....sql`, chạy `npm run db:migrate` và `npm test`.
 
 ## 8. Cấu trúc thư mục
 
@@ -154,7 +162,7 @@ app-local/
 │   ├── components/UI.jsx     # Thành phần giao diện dùng chung
 │   └── pages/                # AdminBasics, Applications, Allocation, Contracts, Operations
 ├── server/
-│   ├── db/migrations/        # 001 → 009
+│   ├── db/migrations/        # 001 → 010
 │   ├── scripts/              # init, seed, backup, status, check
 │   └── src/
 │       ├── index.js          # HTTP server
@@ -172,6 +180,6 @@ app-local/
 
 ## 9. Trạng thái test
 
-`npm test`: 51 test, tất cả đạt.
+`npm test`: 64 test, tất cả đạt.
 
 `npm run test:scenarios` chạy 59 kịch bản của thuật toán phân phòng và ghi kết quả vào `docs/KICH-BAN-TEST.md`.

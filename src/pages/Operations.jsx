@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { api, dateTime, label, maintenanceCategories, money, shortDate } from '../api.js';
+import { api, dateTime, label, maintenanceCategories, money, monthLabel, shortDate, thisMonth } from '../api.js';
 import { Button, Empty, ErrorBanner, Field, Hint, Loading, Panel, Section, Table, Tag } from '../components/UI.jsx';
 import { MyStayPanel } from './Contracts.jsx';
 
-const currentPeriod = () => new Date().toISOString().slice(0,7);
+const currentPeriod = thisMonth;
 const OPEN_REQUEST = ['MOI','DA_TIEP_NHAN','DANG_XU_LY'];
 /** Bước tiếp theo hợp lệ của một yêu cầu sửa chữa (khớp canMoveRequest ở server). */
 function nextSteps(status) {
@@ -57,6 +57,10 @@ export function OperationsPage({notify}) {
     if(!window.confirm(`Xóa chỉ số phòng ${x.room_code} kỳ ${x.period}? Các hóa đơn chưa thu của phòng trong kỳ này cũng bị xóa để ghi lại.`))return;
     setBusy(true);try{const r=await api('DELETE',`/api/meter-readings/${x.id}`);notify(r.message);await load();}catch(e){notify(e.message,'error');}finally{setBusy(false);}
   }
+  async function generateRent(){
+    if(!window.confirm(`Lập hóa đơn tiền phòng tháng ${monthLabel(period)} cho mọi sinh viên đang ở chưa có hóa đơn tháng này? Ghi điện nước sau sẽ được cộng vào hóa đơn.`))return;
+    setBusy(true);try{const r=await api('POST','/api/invoices/generate',{period});notify(r.message);await load();}catch(e){notify(e.message,'error');}finally{setBusy(false);}
+  }
   async function payment(code,status){setBusy(true);try{const r=await api('PATCH',`/api/invoices/${code}/payment`,{status});notify(r.message);await load();}catch(e){notify(e.message,'error');}finally{setBusy(false);}}
   async function handleRequest(code,status){
     const needsResult=['DA_HOAN_THANH','TU_CHOI'].includes(status);
@@ -71,9 +75,9 @@ export function OperationsPage({notify}) {
   return <Section title="Vận hành – kế toán" subtitle="Ghi nhận điện nước, theo dõi công nợ và xử lý yêu cầu sửa chữa.">
     <ErrorBanner message={error}/>
     <div className="stats-grid"><Panel className="stat-card"><span className="stat-name">Phòng đã ghi chỉ số kỳ {period}</span><strong className="stat-number">{t.readings||0}</strong></Panel><Panel className="stat-card"><span className="stat-name">Hóa đơn chưa hoàn tất</span><strong className="stat-number">{t.unpaid_invoices||0}</strong><span className="stat-sub">{money(t.outstanding)}</span></Panel><Panel className="stat-card"><span className="stat-name">Yêu cầu đang xử lý</span><strong className="stat-number">{t.open_requests||0}</strong></Panel></div>
-    <Panel title="Ghi chỉ số điện nước" subtitle="Hệ thống tính phần vượt định mức và lập hóa đơn cho sinh viên đã nhận phòng (hợp đồng còn hiệu lực).">
+    <Panel title="Ghi chỉ số điện nước" subtitle="Phần vượt định mức chia đều cho sinh viên phải trả tiền tháng đó và cộng vào hóa đơn tháng (tạo hóa đơn nếu chưa có).">
       <form onSubmit={record}><div className="form-grid">
-        <Field label="Kỳ ghi nhận" required><input type="month" value={period} onChange={e=>setPeriod(e.target.value)} required/></Field>
+        <Field label="Kỳ ghi nhận" required><input type="month" value={period} max={thisMonth()} onChange={e=>e.target.value&&setPeriod(e.target.value)} required/></Field>
         <Field label="Phòng" required><select required value={form.room_code} onChange={e=>setForm({...form,room_code:e.target.value})}><option value="">Chọn phòng</option>{rooms.map(r=><option key={r.code} value={r.code}>{r.code} · {r.building_name}</option>)}</select></Field>
         <Field label="Chỉ số điện đầu / cuối" required><div className="field-pair"><input type="number" min="0" value={form.electricity_start} onChange={e=>setForm({...form,electricity_start:e.target.value})}/><input type="number" min="0" value={form.electricity_end} onChange={e=>setForm({...form,electricity_end:e.target.value})}/></div></Field>
         <Field label="Chỉ số nước đầu / cuối" required><div className="field-pair"><input type="number" min="0" value={form.water_start} onChange={e=>setForm({...form,water_start:e.target.value})}/><input type="number" min="0" value={form.water_end} onChange={e=>setForm({...form,water_end:e.target.value})}/></div></Field>
@@ -84,12 +88,13 @@ export function OperationsPage({notify}) {
         {previous.item
           ?<>Kỳ trước ({previous.item.period}): điện cuối <strong>{previous.item.electricity_end}</strong>, nước cuối <strong>{previous.item.water_end}</strong> — đã điền sẵn làm chỉ số đầu kỳ.</>
           :<>Phòng chưa có chỉ số kỳ nào trước {period}; nhập chỉ số đầu theo đồng hồ.</>}
-        {' '}Đang có <strong>{previous.residents}</strong> sinh viên đã nhận phòng{roomInfo?` / ${roomInfo.capacity} chỗ`:''}{previous.residents===0?' — sẽ chỉ lưu chỉ số, không lập hóa đơn.':'.'}
+        {' '}Tháng {monthLabel(period)} có <strong>{previous.residents}</strong> sinh viên phải trả tiền{roomInfo?` / ${roomInfo.capacity} chỗ`:''}{previous.residents===0?' — sẽ chỉ lưu chỉ số, không tính tiền.':'.'}
       </p>}
-      <div className="form-actions"><Button type="submit" disabled={busy}>Lưu chỉ số và lập hóa đơn</Button></div></form>
+      <div className="form-actions"><Button type="submit" disabled={busy}>Lưu chỉ số và tính tiền</Button></div></form>
       <Table headers={['Kỳ','Phòng','Điện đầu → cuối','Nước đầu → cuối','Số người','Ghi nhận lúc','']} empty={!readings.length}>{readings.map(x=><tr key={x.id}><td>{x.period}</td><td><strong>{x.room_code}</strong></td><td>{x.electricity_start} → {x.electricity_end}</td><td>{x.water_start} → {x.water_end}</td><td>{x.resident_count}</td><td>{dateTime(x.recorded_at)}</td><td><Button variant="dangerLink" disabled={busy} onClick={()=>removeReading(x)}>Xóa để ghi lại</Button></td></tr>)}</Table>
     </Panel>
-    <Panel title="Hóa đơn và công nợ" subtitle="Hóa đơn chưa thu quá hạn nộp tự chuyển sang Quá hạn.">
+    <Panel title="Hóa đơn và công nợ" subtitle="Tiền phòng tính đủ tháng cho mỗi tháng sinh viên ở trong thời hạn hợp đồng. Hóa đơn chưa thu quá hạn nộp tự chuyển sang Quá hạn.">
+      <div className="form-actions" style={{marginTop:0,marginBottom:14}}><Button variant="soft" disabled={busy} onClick={generateRent}>Lập hóa đơn tiền phòng tháng {monthLabel(period)}</Button><small className="muted">Dùng cho phòng chưa ghi điện nước; không lập trùng.</small></div>
       <div className="filter-row"><Field label="Hiển thị"><select value={invoiceFilter} onChange={e=>setInvoiceFilter(e.target.value)}>
         <option value="CHUA_HOAN_TAT">Chưa hoàn tất (chưa thu, quá hạn)</option><option value="QUA_HAN">Quá hạn</option><option value="DA_THANH_TOAN">Đã thanh toán</option><option value="TAT_CA">Tất cả</option>
       </select></Field></div>

@@ -89,6 +89,28 @@ async function bodyJSON(req) {
     return payload;
   } catch { bad('Dữ liệu JSON không hợp lệ'); }
 }
+// Chống dò mật khẩu: sai 5 lần liên tiếp (theo email + địa chỉ máy) trong 15 phút → khóa đăng nhập 15 phút.
+// Lưu trong bộ nhớ tiến trình; khởi động lại server sẽ xóa.
+const LOGIN_MAX_FAILURES = 5, LOGIN_WINDOW_MS = 15 * 60_000, LOGIN_LOCK_MS = 15 * 60_000;
+const loginFailures = new Map();
+function loginLockRemaining(key) {
+  const entry = loginFailures.get(key);
+  if (!entry) return 0;
+  const now = Date.now();
+  if (entry.lockedUntil > now) return entry.lockedUntil - now;
+  if (entry.lockedUntil || now - entry.first > LOGIN_WINDOW_MS) loginFailures.delete(key);
+  return 0;
+}
+/** Ghi một lần sai; trả về số lần còn được thử trước khi bị khóa. */
+function recordLoginFailure(key) {
+  const now = Date.now();
+  const entry = loginFailures.get(key) ?? { count: 0, first: now, lockedUntil: 0 };
+  entry.count++;
+  if (entry.count >= LOGIN_MAX_FAILURES) entry.lockedUntil = now + LOGIN_LOCK_MS;
+  loginFailures.set(key, entry);
+  if (loginFailures.size > 10_000) for (const [k, v] of loginFailures) if (now - v.first > LOGIN_WINDOW_MS && v.lockedUntil < now) loginFailures.delete(k);
+  return LOGIN_MAX_FAILURES - entry.count;
+}
 function mustLogin(user) { if (!user) bad('Bạn cần đăng nhập', 401); }
 function mustBeManager(user) { mustLogin(user); if (!managers.has(user.role)) bad('Bạn không có quyền quản lý', 403); }
 function mustBeOperations(user) { mustLogin(user); if (!operations.has(user.role)) bad('Bạn không có quyền vận hành – kế toán', 403); }
@@ -133,13 +155,18 @@ function roomsList(db) {
 function roundsList(db) {
   return db.prepare(`SELECT r.*,
     (SELECT COUNT(*) FROM applications a WHERE a.round_code = r.code) AS applications_count,
-    (SELECT COUNT(*) FROM applications a WHERE a.round_code = r.code AND a.status = 'DAT') AS approved_count
-    FROM registration_rounds r ORDER BY r.opens_at DESC, r.code`).all();
+    (SELECT COUNT(*) FROM applications a WHERE a.round_code = r.code AND a.status = 'DAT') AS approved_count,
+    (SELECT COUNT(*) FROM dorm_contracts c JOIN applications a ON a.code = c.application_code
+      WHERE a.round_code = r.code) AS contracts_count
+    FROM registration_rounds r ORDER BY r.opens_at DESC, r.code`).all().map(row => ({ ...row, ...roundTerm(row) }));
 }
 function applicationsList(db, user, query) {
   let sql = `SELECT a.*, s.full_name AS student_name, s.email AS student_email,
     s.gender, s.priority_group, r.title AS round_title, rt.name AS room_type_name,
-    u.email AS reviewer_email
+    u.email AS reviewer_email,
+    (SELECT c.status FROM dorm_contracts c WHERE c.application_code = a.code) AS contract_status,
+    (SELECT 1 FROM dorm_contracts c WHERE c.student_code = a.student_code AND c.application_code <> a.code
+      AND c.status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC')) AS housed_elsewhere
     FROM applications a
     JOIN students s ON s.code = a.student_code
     JOIN registration_rounds r ON r.code = a.round_code
@@ -192,9 +219,133 @@ function canMoveRequest(from, to) {
 function previousReading(db, roomCode, period) {
   return db.prepare('SELECT * FROM meter_readings WHERE room_code=? AND period<? ORDER BY period DESC LIMIT 1').get(roomCode, period) ?? null;
 }
-function roomResidents(db, roomCode) {
+
+// ---------------------------------------------------------------- Kỳ hợp đồng, tính tiền theo tháng (YYYY-MM)
+
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** Tháng hiện tại theo giờ máy chủ. */
+function currentMonth() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+function addMonths(month, n) {
+  const [y, m] = month.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`;
+}
+function monthsBetween(from, to) {
+  const out = [];
+  for (let m = from; m <= to && out.length < 120; m = addMonths(m, 1)) out.push(m);
+  return out;
+}
+const monthText = month => month ? `${month.slice(5)}/${month.slice(0, 4)}` : '—';
+/** Thời hạn mặc định theo học kỳ: HK1 tháng 9 → 1 năm sau, HK2 tháng 2 → 6, HK hè tháng 7 → 8. */
+function defaultTerm(semester, academicYear) {
+  const years = /^(\d{4})-(\d{4})$/.exec(academicYear ?? '');
+  if (!years) return { term_start: null, term_end: null };
+  const [, first, second] = years;
+  if (Number(semester) === 1) return { term_start: `${first}-09`, term_end: `${second}-01` };
+  if (Number(semester) === 2) return { term_start: `${second}-02`, term_end: `${second}-06` };
+  return { term_start: `${second}-07`, term_end: `${second}-08` };
+}
+function roundTerm(round) {
+  const fallback = defaultTerm(round.semester, round.academic_year);
+  return { term_start: round.term_start ?? fallback.term_start, term_end: round.term_end ?? fallback.term_end };
+}
+/** Kỳ ghi nhận / lập hóa đơn: đúng dạng và không ở tương lai. */
+function periodValue(value, field = 'Kỳ') {
+  const period = text(value, field, { max: 7 });
+  if (!MONTH_PATTERN.test(period)) bad(`${field} phải có dạng YYYY-MM`);
+  if (period > currentMonth()) bad(`${field} ${monthText(period)} chưa tới, không ghi nhận trước được`);
+  return period;
+}
+/** Hợp đồng phải trả tiền tháng `period`: đang ở, đã nhận phòng trước/trong tháng đó, tháng nằm trong thời hạn. */
+const BILLABLE_SQL = `c.status='CON_HIEU_LUC' AND substr(c.checked_in_at,1,7) <= ?
+  AND (c.term_start IS NULL OR c.term_start <= ?) AND (c.term_end IS NULL OR c.term_end >= ?)`;
+function billableResidents(db, roomCode, period) {
   return db.prepare(`SELECT c.student_code FROM dorm_contracts c JOIN beds b ON b.code=c.bed_code
-    WHERE b.room_code=? AND c.status='CON_HIEU_LUC' AND b.status='DANG_O' ORDER BY c.student_code`).all(roomCode);
+    WHERE b.room_code=? AND b.status='DANG_O' AND ${BILLABLE_SQL} ORDER BY c.student_code`).all(roomCode, period, period, period);
+}
+const invoiceCode = (period, studentCode) => `HOADON-${period.replace('-', '')}-${studentCode}`;
+/** Các tháng hợp đồng phải trả tiền tính đến hết `until`. */
+function contractMonths(contract, until) {
+  if (!contract.checked_in_at) return [];
+  const from = [contract.term_start, contract.checked_in_at.slice(0, 7)].filter(Boolean).sort().at(-1);
+  const to = [contract.term_end, until].filter(Boolean).sort()[0];
+  return from <= to ? monthsBetween(from, to) : [];
+}
+/** Lập hóa đơn tiền phòng cho các tháng còn thiếu của một hợp đồng (đến tháng hiện tại). Trả về số hóa đơn mới. */
+function ensureRentInvoices(db, user, contract) {
+  const room = db.prepare(`SELECT be.room_code, rt.monthly_fee FROM beds be JOIN rooms r ON r.code=be.room_code
+    JOIN room_types rt ON rt.code=r.room_type_code WHERE be.code=?`).get(contract.bed_code);
+  const exists = db.prepare('SELECT 1 FROM invoices WHERE student_code=? AND period=?');
+  const insert = db.prepare(`INSERT INTO invoices(code,student_code,room_code,period,room_fee,electricity_fee,water_fee,
+    total_amount,due_at,created_by,created_at) VALUES(?,?,?,?,?,0,0,?,?,?,?)`);
+  const now = new Date().toISOString(), due = new Date(Date.now() + 15 * 86400_000).toISOString();
+  let created = 0;
+  for (const period of contractMonths(contract, currentMonth())) {
+    if (exists.get(contract.student_code, period)) continue;
+    insert.run(invoiceCode(period, contract.student_code), contract.student_code, room.room_code, period,
+      room.monthly_fee, room.monthly_fee, due, user.id, now);
+    created++;
+  }
+  return created;
+}
+const CONTRACT_FLOW = {
+  'check-in': { from:'CHO_NHAN_PHONG', to:'CON_HIEU_LUC', bedFrom:'GIU_CHO', bedTo:'DANG_O', event:'CHECK_IN_CONTRACT',
+    wrong:'Chỉ nhận phòng được với hợp đồng đang Chờ nhận phòng', done:'Đã xác nhận sinh viên nhận phòng' },
+  cancel: { from:'CHO_NHAN_PHONG', to:'DA_HUY', bedFrom:'GIU_CHO', bedTo:'TRONG', event:'CANCEL_CONTRACT',
+    wrong:'Chỉ hủy được hợp đồng đang Chờ nhận phòng', done:'Đã hủy hợp đồng và trả giường về trạng thái trống' },
+  terminate: { from:'CON_HIEU_LUC', to:'DA_THANH_LY', bedFrom:'DANG_O', bedTo:'TRONG', event:'TERMINATE_CONTRACT',
+    wrong:'Chỉ thanh lý được hợp đồng còn hiệu lực', done:'Đã thanh lý hợp đồng và trả giường về trạng thái trống' }
+};
+/**
+ *   check-in : CHO_NHAN_PHONG → CON_HIEU_LUC, giường GIU_CHO → DANG_O (sinh viên đến nhận phòng, trong thời hạn hợp đồng)
+ *   cancel   : CHO_NHAN_PHONG → DA_HUY, giường → TRONG (không đóng lệ phí / không đến nhận phòng)
+ *   terminate: CON_HIEU_LUC → DA_THANH_LY, giường → TRONG (trả phòng). Trước đó tự lập hóa đơn tiền phòng các tháng
+ *              chưa lập (tính đủ tháng, kể cả tháng trả phòng), rồi chỉ cho thanh lý khi đã thu hết.
+ * Hồ sơ đã có hợp đồng (kể cả đã hủy) không còn được đưa vào allocationInput.
+ */
+function changeContract(db, user, contractCode, action, reason) {
+  const flow = CONTRACT_FLOW[action];
+  let billed = 0;
+  if (action === 'terminate') {
+    // Giao dịch riêng: hóa đơn tháng cuối được giữ lại kể cả khi chưa thanh lý được.
+    billed = inTransaction(db, () => {
+      const item = db.prepare('SELECT * FROM dorm_contracts WHERE code=?').get(contractCode);
+      return item?.status === 'CON_HIEU_LUC' ? ensureRentInvoices(db, user, item) : 0;
+    });
+  }
+  const item = inTransaction(db, () => {
+    const item = db.prepare('SELECT * FROM dorm_contracts WHERE code=?').get(contractCode);
+    if (!item) bad('Không tìm thấy hợp đồng', 404);
+    if (item.status !== flow.from) bad(flow.wrong, 409);
+    if (action === 'check-in' && item.term_end && item.term_end < currentMonth())
+      bad(`Hợp đồng đã hết thời hạn (đến tháng ${monthText(item.term_end)}), không nhận phòng được. Hãy hủy hợp đồng`, 409);
+    if (action === 'terminate') {
+      markOverdueInvoices(db);
+      const unpaid = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(total_amount),0) total FROM invoices
+        WHERE student_code=? AND payment_status IN ('CHUA_THANH_TOAN','QUA_HAN')`).get(item.student_code);
+      if (unpaid.n) bad((billed ? `Đã lập ${billed} hóa đơn tiền phòng các tháng chưa tính. ` : '')
+        + `Sinh viên còn ${unpaid.n} hóa đơn chưa thanh toán (${new Intl.NumberFormat('vi-VN').format(unpaid.total)} đ), chưa thể thanh lý`, 409);
+    }
+    const bed = db.prepare('UPDATE beds SET status=? WHERE code=? AND status=?').run(flow.bedTo, item.bed_code, flow.bedFrom);
+    if (bed.changes !== 1) bad(`Giường ${item.bed_code} không ở trạng thái ${flow.bedFrom === 'GIU_CHO' ? 'Giữ chỗ' : 'Đang ở'}`, 409);
+    const now = new Date().toISOString();
+    if (action === 'check-in') {
+      db.prepare('UPDATE dorm_contracts SET status=?,checked_in_at=?,checked_in_by=? WHERE code=? AND status=?')
+        .run(flow.to, now, user.id, item.code, flow.from);
+    } else {
+      db.prepare('UPDATE dorm_contracts SET status=?,ended_at=?,ended_by=?,end_reason=? WHERE code=? AND status=?')
+        .run(flow.to, now, user.id, reason, item.code, flow.from);
+    }
+    audit(db, user, flow.event, 'dorm_contracts', item.code, { bed: item.bed_code, student: item.student_code, ...(reason ? { reason } : {}) });
+    return item;
+  });
+  return { item, message: flow.done };
+}
+function activeContractOf(db, studentCode) {
+  return db.prepare("SELECT * FROM dorm_contracts WHERE student_code=? AND status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC')").get(studentCode) ?? null;
 }
 
 function allocationPlan(db, planCode) {
@@ -321,6 +472,16 @@ function normalizeRound(data) {
     status: choice(data.status ?? 'SAP_MO',['SAP_MO','DANG_MO','DA_DONG'],'Trạng thái đợt')
   };
   if (round.opens_at >= round.closes_at) bad('Thời gian đóng phải sau thời gian mở');
+  // Thời hạn hợp đồng: không nhập thì lấy theo học kỳ + năm học.
+  const fallback = defaultTerm(round.semester, round.academic_year);
+  for (const [key, field] of [['term_start','Hợp đồng từ tháng'],['term_end','Hợp đồng đến tháng']]) {
+    const value = data[key] === '' || data[key] == null ? fallback[key] : data[key];
+    if (value == null) bad(`${field} không được để trống (năm học không có dạng YYYY-YYYY để tự suy ra)`);
+    if (!MONTH_PATTERN.test(value)) bad(`${field} phải có dạng YYYY-MM`);
+    round[key] = value;
+  }
+  if (round.term_start > round.term_end) bad('Tháng kết thúc hợp đồng phải sau tháng bắt đầu');
+  if (monthsBetween(round.term_start, round.term_end).length > 12) bad('Một kỳ hợp đồng không quá 12 tháng');
   return round;
 }
 
@@ -338,10 +499,18 @@ export async function handleAPI(db, config, req, res) {
       const input = await bodyJSON(req);
       const email = emailValue(input.email);
       if (typeof input.password !== 'string' || input.password.length > 200) bad('Mật khẩu không hợp lệ');
+      const throttleKey = `${email}|${req.socket?.remoteAddress ?? ''}`;
+      const lockedFor = loginLockRemaining(throttleKey);
+      if (lockedFor) bad(`Đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ${Math.ceil(lockedFor / 60_000)} phút`,429);
       const account = db.prepare(`SELECT a.*, COALESCE(s.full_name,e.full_name) AS full_name
         FROM accounts a LEFT JOIN students s ON s.code=a.student_code
         LEFT JOIN employees e ON e.code=a.employee_code WHERE a.email = ?`).get(email);
-      if (!account || !account.is_active || !verifyPassword(input.password,account.password_hash)) bad('Email hoặc mật khẩu không đúng',401);
+      if (!account || !account.is_active || !verifyPassword(input.password,account.password_hash)) {
+        const left = recordLoginFailure(throttleKey);
+        bad(left > 0 ? 'Email hoặc mật khẩu không đúng'
+          : `Email hoặc mật khẩu không đúng. Đã sai ${LOGIN_MAX_FAILURES} lần, tạm khóa đăng nhập ${LOGIN_LOCK_MS / 60_000} phút`,401);
+      }
+      loginFailures.delete(throttleKey);
       const portal = input.portal == null ? null : choice(input.portal,Object.keys(portalRoles),'Cổng đăng nhập');
       if (portal && !portalRoles[portal].has(account.role)) bad('Tài khoản không thuộc cổng đăng nhập đã chọn',403);
       if (account.employee_code) {
@@ -380,11 +549,22 @@ export async function handleAPI(db, config, req, res) {
     if (method === 'GET' && path === '/api/audit') {
       mustBeManager(user);
       const limit = intValue(parsed.searchParams.get('limit') || '50','Giới hạn',1,100);
+      let sql = `SELECT ev.id,ev.action,ev.entity_type,ev.entity_code,ev.occurred_at,ev.metadata,
+          acc.email AS actor_email, acc.role AS actor_role, COALESCE(s.full_name,e.full_name) AS actor_name
+        FROM audit_events ev
+        LEFT JOIN accounts acc ON acc.id=ev.account_id
+        LEFT JOIN students s ON s.code=acc.student_code
+        LEFT JOIN employees e ON e.code=acc.employee_code WHERE 1=1`;
+      const params = [];
       const entity = parsed.searchParams.get('entity');
-      const query = entity
-        ? db.prepare('SELECT id,action,entity_type,entity_code,occurred_at,metadata FROM audit_events WHERE entity_type=? ORDER BY id DESC LIMIT ?').all(text(entity,'Loại dữ liệu',{max:40}),limit)
-        : db.prepare('SELECT id,action,entity_type,entity_code,occurred_at,metadata FROM audit_events ORDER BY id DESC LIMIT ?').all(limit);
-      return send(res,200,{items:query});
+      if (entity) { sql += ' AND ev.entity_type=?'; params.push(text(entity,'Loại dữ liệu',{max:40})); }
+      const search = parsed.searchParams.get('q');
+      if (search) { sql += ' AND (ev.entity_code LIKE ? OR acc.email LIKE ?)'; const like = `%${text(search,'Từ khóa',{max:60})}%`; params.push(like,like); }
+      const before = parsed.searchParams.get('before');
+      if (before) { sql += ' AND ev.id<?'; params.push(intValue(before,'Mốc',1,Number.MAX_SAFE_INTEGER)); }
+      sql += ' ORDER BY ev.id DESC LIMIT ?';
+      const items = db.prepare(sql).all(...params,limit + 1);
+      return send(res,200,{items:items.slice(0,limit),has_more:items.length > limit});
     }
 
     if (method === 'GET' && path === '/api/dashboard') {
@@ -398,6 +578,16 @@ export async function handleAPI(db, config, req, res) {
         rounds_open: db.prepare("SELECT COUNT(*) n FROM registration_rounds WHERE status='DANG_MO'").get().n,
         applications_pending: db.prepare("SELECT COUNT(*) n FROM applications WHERE status IN ('CHO_DUYET','CHO_BO_SUNG')").get().n
       };
+      if (managers.has(user.role)) {
+        markOverdueInvoices(db);
+        Object.assign(totals, {
+          contracts_waiting: db.prepare("SELECT COUNT(*) n FROM dorm_contracts WHERE status='CHO_NHAN_PHONG'").get().n,
+          contracts_active: db.prepare("SELECT COUNT(*) n FROM dorm_contracts WHERE status='CON_HIEU_LUC'").get().n,
+          contracts_expired: db.prepare("SELECT COUNT(*) n FROM dorm_contracts WHERE status='CON_HIEU_LUC' AND term_end < ?").get(currentMonth()).n,
+          invoices_overdue: db.prepare("SELECT COUNT(*) n FROM invoices WHERE payment_status='QUA_HAN'").get().n,
+          requests_open: db.prepare("SELECT COUNT(*) n FROM maintenance_requests WHERE status IN ('MOI','DA_TIEP_NHAN','DANG_XU_LY')").get().n
+        });
+      }
       if (user.role === 'STUDENT') {
         totals.my_applications = db.prepare('SELECT COUNT(*) n FROM applications WHERE student_code=?').get(user.student_code).n;
         totals.applications_pending = null;
@@ -444,35 +634,38 @@ export async function handleAPI(db, config, req, res) {
       // Chỉ số cuối kỳ gần nhất trước kỳ đang ghi → điền sẵn chỉ số đầu kỳ.
       mustBeOperations(user);
       const roomCode = code(parsed.searchParams.get('room'),'Mã phòng');
-      const period = parsed.searchParams.get('period') || '9999-12';
-      return send(res,200,{item:previousReading(db,roomCode,period),residents:roomResidents(db,roomCode).length});
+      const raw = parsed.searchParams.get('period');
+      const period = raw && MONTH_PATTERN.test(raw) ? raw : currentMonth();
+      return send(res,200,{item:previousReading(db,roomCode,period),residents:billableResidents(db,roomCode,period).length});
     }
 
     match = path.match(/^\/api\/meter-readings\/(\d+)$/);
     if (method === 'DELETE' && match) {
-      // Ghi sai chỉ số: xóa bản ghi và các hóa đơn chưa thu của phòng trong kỳ đó, rồi ghi lại.
+      // Ghi sai chỉ số: xóa bản ghi, bỏ tiền điện nước khỏi hóa đơn chưa thu (giữ tiền phòng), rồi ghi lại.
       mustBeOperations(user);
       const removed = inTransaction(db,()=>{
         const item = db.prepare('SELECT * FROM meter_readings WHERE id=?').get(Number(match[1]));
         if (!item) bad('Không tìm thấy bản ghi chỉ số',404);
         const paid = db.prepare(`SELECT COUNT(*) n FROM invoices WHERE room_code=? AND period=?
           AND payment_status='DA_THANH_TOAN'`).get(item.room_code,item.period).n;
-        if (paid) bad(`Đã có ${paid} hóa đơn kỳ ${item.period} của phòng ${item.room_code} được thu tiền, không thể xóa chỉ số`,409);
-        const invoices = db.prepare('DELETE FROM invoices WHERE room_code=? AND period=?').run(item.room_code,item.period).changes;
+        if (paid) bad(`Đã có ${paid} hóa đơn tháng ${monthText(item.period)} của phòng ${item.room_code} được thu tiền, không thể xóa chỉ số`,409);
+        const invoices = db.prepare(`UPDATE invoices SET electricity_fee=0,water_fee=0,total_amount=room_fee
+          WHERE room_code=? AND period=?`).run(item.room_code,item.period).changes;
         db.prepare('DELETE FROM meter_readings WHERE id=?').run(item.id);
-        audit(db,user,'DELETE_METER_READING','meter_readings',`${item.room_code}:${item.period}`,{invoices_removed:invoices});
+        audit(db,user,'DELETE_METER_READING','meter_readings',`${item.room_code}:${item.period}`,{invoices_reset:invoices});
         return {...item,invoices};
       });
-      return send(res,200,{message:`Đã xóa chỉ số phòng ${removed.room_code} kỳ ${removed.period}`
-        + (removed.invoices ? ` và ${removed.invoices} hóa đơn chưa thu` : '')});
+      return send(res,200,{message:`Đã xóa chỉ số phòng ${removed.room_code} tháng ${monthText(removed.period)}`
+        + (removed.invoices ? `; bỏ tiền điện nước khỏi ${removed.invoices} hóa đơn (vẫn giữ tiền phòng)` : '')});
     }
 
     if (method === 'POST' && path === '/api/meter-readings') {
+      // Tiền điện nước vượt định mức chia đều cho sinh viên phải trả tiền tháng đó và cộng vào hóa đơn tháng
+      // (tạo hóa đơn nếu chưa có: tiền phòng + điện nước).
       mustBeOperations(user);
       const input = await bodyJSON(req);
       const roomCode = code(input.room_code,'Mã phòng');
-      const period = text(input.period,'Kỳ ghi nhận',{max:7});
-      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) bad('Kỳ ghi nhận phải có dạng YYYY-MM');
+      const period = periodValue(input.period,'Kỳ ghi nhận');
       const room = db.prepare(`SELECT r.*,t.monthly_fee,t.electricity_allowance,t.water_allowance
         FROM rooms r JOIN room_types t ON t.code=r.room_type_code WHERE r.code=?`).get(roomCode);
       if (!room) bad('Không tìm thấy phòng',404);
@@ -483,13 +676,13 @@ export async function handleAPI(db, config, req, res) {
       const electricityRate=money(input.electricity_rate,'Đơn giá điện');
       const waterRate=money(input.water_rate,'Đơn giá nước');
       if (db.prepare('SELECT 1 FROM meter_readings WHERE room_code=? AND period=?').get(roomCode,period))
-        bad(`Phòng ${roomCode} đã có chỉ số kỳ ${period}. Nếu ghi sai, hãy xóa bản ghi cũ rồi ghi lại`,409);
+        bad(`Phòng ${roomCode} đã có chỉ số tháng ${monthText(period)}. Nếu ghi sai, hãy xóa bản ghi cũ rồi ghi lại`,409);
       const previous=previousReading(db,roomCode,period);
       if (previous && electricityStart<previous.electricity_end)
-        bad(`Chỉ số điện đầu không được nhỏ hơn chỉ số cuối kỳ ${previous.period} (${previous.electricity_end})`);
+        bad(`Chỉ số điện đầu không được nhỏ hơn chỉ số cuối tháng ${monthText(previous.period)} (${previous.electricity_end})`);
       if (previous && waterStart<previous.water_end)
-        bad(`Chỉ số nước đầu không được nhỏ hơn chỉ số cuối kỳ ${previous.period} (${previous.water_end})`);
-      const residents=roomResidents(db,roomCode);
+        bad(`Chỉ số nước đầu không được nhỏ hơn chỉ số cuối tháng ${monthText(previous.period)} (${previous.water_end})`);
+      const residents=billableResidents(db,roomCode,period);
       const now=new Date().toISOString();
       const due=new Date(Date.now()+15*86400_000).toISOString();
       inTransaction(db,()=>{
@@ -500,15 +693,47 @@ export async function handleAPI(db, config, req, res) {
           const electricCharge=Math.max(0,(electricityEnd-electricityStart)-room.electricity_allowance*residents.length)*electricityRate;
           const waterCharge=Math.max(0,(waterEnd-waterStart)-room.water_allowance*residents.length)*waterRate;
           const perElectric=Math.ceil(electricCharge/residents.length),perWater=Math.ceil(waterCharge/residents.length);
+          const find=db.prepare('SELECT * FROM invoices WHERE student_code=? AND period=?');
+          const update=db.prepare('UPDATE invoices SET electricity_fee=?,water_fee=?,total_amount=room_fee+?+? WHERE code=?');
           const insert=db.prepare(`INSERT INTO invoices(code,student_code,room_code,period,room_fee,electricity_fee,water_fee,
             total_amount,due_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`);
-          // Tiền tố HOADON- để không nhầm với mã hợp đồng (HD...).
-          residents.forEach(row=>insert.run(`HOADON-${period.replace('-','')}-${row.student_code}`,row.student_code,roomCode,period,
-            room.monthly_fee,perElectric,perWater,room.monthly_fee+perElectric+perWater,due,user.id,now));
+          for (const row of residents) {
+            const existing=find.get(row.student_code,period);
+            if (existing?.payment_status==='DA_THANH_TOAN')
+              bad(`Hóa đơn tháng ${monthText(period)} của ${row.student_code} đã thu tiền, không cộng thêm điện nước được. Hãy hoàn tác "đã thu" trước`,409);
+            if (existing) update.run(perElectric,perWater,perElectric,perWater,existing.code);
+            else insert.run(invoiceCode(period,row.student_code),row.student_code,roomCode,period,
+              room.monthly_fee,perElectric,perWater,room.monthly_fee+perElectric+perWater,due,user.id,now);
+          }
         }
         audit(db,user,'RECORD_METER_READING','meter_readings',`${roomCode}:${period}`,{residents:residents.length});
       });
-      return send(res,201,{message:residents.length?'Đã lưu chỉ số và lập hóa đơn':'Đã lưu chỉ số; phòng chưa có người ở để lập hóa đơn'});
+      return send(res,201,{message:residents.length
+        ? `Đã lưu chỉ số và cộng tiền điện nước vào hóa đơn tháng ${monthText(period)} của ${residents.length} sinh viên`
+        : 'Đã lưu chỉ số; tháng này phòng không có sinh viên phải trả tiền'});
+    }
+
+    if (method === 'POST' && path === '/api/invoices/generate') {
+      // Lập hóa đơn tiền phòng tháng `period` cho mọi hợp đồng phải trả tháng đó mà chưa có hóa đơn
+      // (phòng chưa ghi điện nước vẫn thu tiền phòng; ghi điện nước sau sẽ cộng vào hóa đơn này).
+      mustBeOperations(user);
+      const period = periodValue((await bodyJSON(req)).period,'Tháng lập hóa đơn');
+      const created = inTransaction(db,()=>{
+        const rows = db.prepare(`SELECT c.student_code, be.room_code, rt.monthly_fee FROM dorm_contracts c
+          JOIN beds be ON be.code=c.bed_code JOIN rooms r ON r.code=be.room_code JOIN room_types rt ON rt.code=r.room_type_code
+          WHERE ${BILLABLE_SQL} AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.student_code=c.student_code AND i.period=?)`)
+          .all(period,period,period,period);
+        const now=new Date().toISOString(), due=new Date(Date.now()+15*86400_000).toISOString();
+        const insert=db.prepare(`INSERT INTO invoices(code,student_code,room_code,period,room_fee,electricity_fee,water_fee,
+          total_amount,due_at,created_by,created_at) VALUES(?,?,?,?,?,0,0,?,?,?,?)`);
+        for (const row of rows) insert.run(invoiceCode(period,row.student_code),row.student_code,row.room_code,period,
+          row.monthly_fee,row.monthly_fee,due,user.id,now);
+        audit(db,user,'GENERATE_RENT_INVOICES','invoices',period,{created:rows.length});
+        return rows.length;
+      });
+      return send(res,201,{message:created
+        ? `Đã lập ${created} hóa đơn tiền phòng tháng ${monthText(period)}`
+        : `Mọi sinh viên phải trả tiền tháng ${monthText(period)} đều đã có hóa đơn`,created});
     }
 
     if (method === 'GET' && path === '/api/invoices') {
@@ -794,6 +1019,9 @@ export async function handleAPI(db, config, req, res) {
           WHERE d.plan_code=? AND d.status='DA_XEP_DU_KIEN'
           ORDER BY d.id`).all(planCode);
         if (!details.length) bad('Phương án không có dòng hợp lệ để xác nhận');
+        const term = roundTerm(db.prepare('SELECT * FROM registration_rounds WHERE code=?').get(plan.round_code));
+        if (term.term_end && term.term_end < currentMonth())
+          bad(`Thời hạn hợp đồng của đợt đã kết thúc (tháng ${monthText(term.term_end)}), không thể xác nhận phương án`,409);
         // Đọc lại sau mỗi hợp đồng: người đầu tiên vào phòng trống quyết định giới tính của phòng.
         const roomGender = db.prepare('SELECT gender, can_lend FROM room_gender WHERE room_code=?');
         for (const item of details) {
@@ -811,9 +1039,10 @@ export async function handleAPI(db, config, req, res) {
           if (reserved.changes !== 1) bad(`Giường ${item.bed_code} vừa được người khác sử dụng`,409);
           const contractCode = `HD${randomBytes(8).toString('hex').toUpperCase()}`;
           db.prepare(`INSERT INTO dorm_contracts
-            (code,application_code,student_code,bed_code,status,created_by,created_at)
-            VALUES(?,?,?,?,'CHO_NHAN_PHONG',?,?)`)
-            .run(contractCode,item.application_code,item.student_code,item.bed_code,user.id,new Date().toISOString());
+            (code,application_code,student_code,bed_code,status,created_by,created_at,term_start,term_end)
+            VALUES(?,?,?,?,'CHO_NHAN_PHONG',?,?,?,?)`)
+            .run(contractCode,item.application_code,item.student_code,item.bed_code,user.id,new Date().toISOString(),
+              term.term_start,term.term_end);
         }
         const now = new Date().toISOString();
         db.prepare("UPDATE allocation_details SET status='DA_CHOT' WHERE plan_code=? AND status='DA_XEP_DU_KIEN'").run(planCode);
@@ -829,14 +1058,18 @@ export async function handleAPI(db, config, req, res) {
 
     if (method === 'GET' && path === '/api/contracts') {
       // Sinh viên: hợp đồng của mình (xem phòng, giường được xếp). Cán bộ: toàn bộ, lọc theo trạng thái / đợt.
+      const month = currentMonth();
+      const withFlags = rows => rows.map(row => ({ ...row,
+        expired: row.status === 'CON_HIEU_LUC' && !!row.term_end && row.term_end < month }));
       if (user.role === 'STUDENT') {
-        return send(res,200,{items:db.prepare(`${CONTRACT_SQL} WHERE c.student_code=? ORDER BY c.created_at DESC`).all(user.student_code)});
+        return send(res,200,{items:withFlags(db.prepare(`${CONTRACT_SQL} WHERE c.student_code=? ORDER BY c.created_at DESC`).all(user.student_code))});
       }
       mustBeManager(user);
       let sql = `${CONTRACT_SQL} WHERE 1=1`;
       const params = [];
       const status = parsed.searchParams.get('status');
-      if (status) { sql += ' AND c.status=?'; params.push(choice(status,CONTRACT_STATUSES,'Trạng thái hợp đồng')); }
+      if (status === 'HET_HAN') { sql += " AND c.status='CON_HIEU_LUC' AND c.term_end < ?"; params.push(month); }
+      else if (status) { sql += ' AND c.status=?'; params.push(choice(status,CONTRACT_STATUSES,'Trạng thái hợp đồng')); }
       const roundCode = parsed.searchParams.get('round');
       if (roundCode) { sql += ' AND a.round_code=?'; params.push(code(roundCode,'Mã đợt')); }
       sql += ` ORDER BY CASE c.status WHEN 'CHO_NHAN_PHONG' THEN 0 WHEN 'CON_HIEU_LUC' THEN 1 ELSE 2 END,
@@ -844,52 +1077,34 @@ export async function handleAPI(db, config, req, res) {
       markOverdueInvoices(db);
       const counts = Object.fromEntries(CONTRACT_STATUSES.map(s => [s,0]));
       for (const row of db.prepare('SELECT status, COUNT(*) n FROM dorm_contracts GROUP BY status').all()) counts[row.status] = row.n;
-      return send(res,200,{items:db.prepare(sql).all(...params),counts});
+      counts.HET_HAN = db.prepare("SELECT COUNT(*) n FROM dorm_contracts WHERE status='CON_HIEU_LUC' AND term_end < ?").get(month).n;
+      return send(res,200,{items:withFlags(db.prepare(sql).all(...params)),counts});
+    }
+
+    if (method === 'POST' && path === '/api/contracts/terminate-expired') {
+      // Cuối kỳ: thanh lý hàng loạt hợp đồng đã hết thời hạn. Người còn nợ được giữ lại để thu tiền trước.
+      mustBeManager(user);
+      const reason = text((await bodyJSON(req)).reason || 'Hết thời hạn hợp đồng','Lý do thanh lý',{max:255});
+      const expired = db.prepare("SELECT code FROM dorm_contracts WHERE status='CON_HIEU_LUC' AND term_end < ? ORDER BY code").all(currentMonth());
+      const done = [], skipped = [];
+      for (const { code: contractCode } of expired) {
+        try { changeContract(db,user,contractCode,'terminate',reason); done.push(contractCode); }
+        catch (error) { if (!(error instanceof ApiError)) throw error; skipped.push({ code: contractCode, reason: error.message }); }
+      }
+      return send(res,200,{message:expired.length
+        ? `Đã thanh lý ${done.length}/${expired.length} hợp đồng hết hạn` + (skipped.length ? `; ${skipped.length} hợp đồng còn nợ chưa thanh lý` : '')
+        : 'Không có hợp đồng nào hết hạn',done,skipped});
     }
 
     const contractActionMatch = path.match(/^\/api\/contracts\/([A-Za-z0-9_-]+)\/(check-in|cancel|terminate)$/);
     if (method === 'POST' && contractActionMatch) {
-      //   check-in : CHO_NHAN_PHONG → CON_HIEU_LUC, giường GIU_CHO → DANG_O (sinh viên đến nhận phòng)
-      //   cancel   : CHO_NHAN_PHONG → DA_HUY, giường → TRONG (không đóng lệ phí / không đến nhận phòng)
-      //   terminate: CON_HIEU_LUC → DA_THANH_LY, giường → TRONG (trả phòng; phải thu hết hóa đơn trước)
-      // Hồ sơ đã có hợp đồng (kể cả đã hủy) không còn được đưa vào allocationInput.
       mustBeManager(user);
       const [, contractCode, action] = contractActionMatch;
       const input = await bodyJSON(req);
       const reason = action === 'check-in' ? null
         : text(input.reason, action === 'cancel' ? 'Lý do hủy' : 'Lý do thanh lý', {max:255});
-      const flow = {
-        'check-in': { from:'CHO_NHAN_PHONG', to:'CON_HIEU_LUC', bedFrom:'GIU_CHO', bedTo:'DANG_O', event:'CHECK_IN_CONTRACT',
-          wrong:'Chỉ nhận phòng được với hợp đồng đang Chờ nhận phòng', done:'Đã xác nhận sinh viên nhận phòng' },
-        cancel: { from:'CHO_NHAN_PHONG', to:'DA_HUY', bedFrom:'GIU_CHO', bedTo:'TRONG', event:'CANCEL_CONTRACT',
-          wrong:'Chỉ hủy được hợp đồng đang Chờ nhận phòng', done:'Đã hủy hợp đồng và trả giường về trạng thái trống' },
-        terminate: { from:'CON_HIEU_LUC', to:'DA_THANH_LY', bedFrom:'DANG_O', bedTo:'TRONG', event:'TERMINATE_CONTRACT',
-          wrong:'Chỉ thanh lý được hợp đồng còn hiệu lực', done:'Đã thanh lý hợp đồng và trả giường về trạng thái trống' }
-      }[action];
-      const contract = inTransaction(db,()=>{
-        const item = db.prepare('SELECT * FROM dorm_contracts WHERE code=?').get(contractCode);
-        if (!item) bad('Không tìm thấy hợp đồng',404);
-        if (item.status !== flow.from) bad(flow.wrong,409);
-        if (action === 'terminate') {
-          markOverdueInvoices(db);
-          const unpaid = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(total_amount),0) total FROM invoices
-            WHERE student_code=? AND payment_status IN ('CHUA_THANH_TOAN','QUA_HAN')`).get(item.student_code);
-          if (unpaid.n) bad(`Sinh viên còn ${unpaid.n} hóa đơn chưa thanh toán (${new Intl.NumberFormat('vi-VN').format(unpaid.total)} đ), chưa thể thanh lý`,409);
-        }
-        const bed = db.prepare('UPDATE beds SET status=? WHERE code=? AND status=?').run(flow.bedTo,item.bed_code,flow.bedFrom);
-        if (bed.changes !== 1) bad(`Giường ${item.bed_code} không ở trạng thái ${flow.bedFrom === 'GIU_CHO' ? 'Giữ chỗ' : 'Đang ở'}`,409);
-        const now = new Date().toISOString();
-        if (action === 'check-in') {
-          db.prepare('UPDATE dorm_contracts SET status=?,checked_in_at=?,checked_in_by=? WHERE code=? AND status=?')
-            .run(flow.to,now,user.id,item.code,flow.from);
-        } else {
-          db.prepare('UPDATE dorm_contracts SET status=?,ended_at=?,ended_by=?,end_reason=? WHERE code=? AND status=?')
-            .run(flow.to,now,user.id,reason,item.code,flow.from);
-        }
-        audit(db,user,flow.event,'dorm_contracts',item.code,{bed:item.bed_code,student:item.student_code,...(reason?{reason}:{})});
-        return item;
-      });
-      return send(res,200,{message:flow.done,item:{code:contract.code,bed_code:contract.bed_code}});
+      const result = changeContract(db,user,contractCode,action,reason);
+      return send(res,200,{message:result.message,item:{code:result.item.code,bed_code:result.item.bed_code}});
     }
 
     if (method === 'POST' && path === '/api/buildings') {
@@ -913,6 +1128,10 @@ export async function handleAPI(db, config, req, res) {
         if (affected) bad('Không thể giảm số tầng vì đã có phòng ở tầng cao hơn');
         if (row.gender_policy!==old.gender_policy && db.prepare('SELECT COUNT(*) n FROM rooms WHERE building_code=?').get(old.code).n)
           bad('Không đổi giới tính tòa khi đã có phòng');
+        const occupied = db.prepare(`SELECT COUNT(*) n FROM beds be JOIN rooms r ON r.code=be.room_code
+          WHERE r.building_code=? AND be.status IN ('GIU_CHO','DANG_O')`).get(old.code).n;
+        if (row.status==='SUA_CHUA' && old.status!=='SUA_CHUA' && occupied)
+          bad(`Tòa đang có ${occupied} sinh viên ở hoặc giữ chỗ, chưa thể chuyển sang sửa chữa`,409);
         db.prepare('UPDATE buildings SET name=?,gender_policy=?,floors=?,status=? WHERE code=?')
           .run(row.name,row.gender_policy,row.floors,row.status,old.code);
         audit(db,user,'UPDATE_BUILDING','buildings',old.code);
@@ -965,9 +1184,11 @@ export async function handleAPI(db, config, req, res) {
       inTransaction(db,()=>{
         const old = exists(db,'rooms',match[1]);
         const row = normalizeRoom(db,{...old,...payload,code:old.code});
-        if ((row.building_code!==old.building_code || row.room_type_code!==old.room_type_code) &&
-            db.prepare("SELECT COUNT(*) n FROM beds WHERE room_code=? AND status IN ('GIU_CHO','DANG_O')").get(old.code).n)
+        const occupied = db.prepare("SELECT COUNT(*) n FROM beds WHERE room_code=? AND status IN ('GIU_CHO','DANG_O')").get(old.code).n;
+        if ((row.building_code!==old.building_code || row.room_type_code!==old.room_type_code) && occupied)
           bad('Không đổi tòa/loại phòng khi đã có người');
+        if (row.status==='BAO_TRI' && old.status!=='BAO_TRI' && occupied)
+          bad(`Phòng đang có ${occupied} sinh viên ở hoặc giữ chỗ, chưa thể đưa vào bảo trì`,409);
         const current = db.prepare(`SELECT g.gender, b.gender_policy FROM room_gender g JOIN rooms r ON r.code=g.room_code
           JOIN buildings b ON b.code=r.building_code WHERE r.code=?`).get(old.code);
         if (!row.is_shared && current.gender!==current.gender_policy)
@@ -1035,6 +1256,8 @@ export async function handleAPI(db, config, req, res) {
       mustBeManager(user);
       const old = exists(db,'students',match[1]);
       const row = normalizeStudent(db,{...old,...await bodyJSON(req),code:old.code},old);
+      if (row.gender!==old.gender && activeContractOf(db,old.code))
+        bad('Sinh viên đang ở hoặc đang được giữ giường theo giới tính hiện tại; hãy hủy/thanh lý hợp đồng trước khi đổi giới tính',409);
       inTransaction(db,()=>{
         db.prepare(`UPDATE students SET full_name=?,email=?,birth_date=?,gender=?,faculty=?,cohort=?,
           hometown_province=?,priority_group=?,training_score=?,phone=?,program=?,
@@ -1052,9 +1275,10 @@ export async function handleAPI(db, config, req, res) {
       const row = normalizeRound(await bodyJSON(req));
       inTransaction(db,()=>{
         db.prepare(`INSERT INTO registration_rounds
-          (code,title,semester,academic_year,opens_at,closes_at,quota,allowed_group,status)
-          VALUES (?,?,?,?,?,?,?,?,?)`)
-          .run(row.code,row.title,row.semester,row.academic_year,row.opens_at,row.closes_at,row.quota,row.allowed_group,row.status);
+          (code,title,semester,academic_year,opens_at,closes_at,quota,allowed_group,status,term_start,term_end)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(row.code,row.title,row.semester,row.academic_year,row.opens_at,row.closes_at,row.quota,row.allowed_group,row.status,
+            row.term_start,row.term_end);
         audit(db,user,'CREATE_ROUND','registration_rounds',row.code,{quota:row.quota,status:row.status});
       });
       return send(res,201,{message:'Đã tạo đợt đăng ký'});
@@ -1074,10 +1298,15 @@ export async function handleAPI(db, config, req, res) {
         if (old.status === 'DANG_MO' && row.status === 'SAP_MO') bad('Không chuyển đợt đang mở về Sắp mở');
         if (row.status==='DANG_MO' && new Date().toISOString() > row.closes_at)
           bad('Không thể mở một đợt đã quá hạn');
+        const oldTerm = roundTerm(old);
+        const hasContracts = db.prepare(`SELECT COUNT(*) n FROM dorm_contracts c JOIN applications a ON a.code=c.application_code
+          WHERE a.round_code=?`).get(old.code).n > 0;
+        if (hasContracts && (row.term_start!==oldTerm.term_start || row.term_end!==oldTerm.term_end))
+          bad('Đợt đã có hợp đồng: không đổi thời hạn hợp đồng');
         db.prepare(`UPDATE registration_rounds SET title=?,semester=?,academic_year=?,opens_at=?,closes_at=?,
-          quota=?,allowed_group=?,status=? WHERE code=?`)
+          quota=?,allowed_group=?,status=?,term_start=?,term_end=? WHERE code=?`)
           .run(row.title,row.semester,row.academic_year,row.opens_at,row.closes_at,
-            row.quota,row.allowed_group,row.status,old.code);
+            row.quota,row.allowed_group,row.status,row.term_start,row.term_end,old.code);
         audit(db,user,'UPDATE_ROUND','registration_rounds',old.code,{oldStatus:old.status,newStatus:row.status});
       });
       return send(res,200,{message:'Đã cập nhật đợt đăng ký'});
@@ -1099,6 +1328,9 @@ export async function handleAPI(db, config, req, res) {
           bad('Bạn không thuộc đối tượng đăng ký của đợt này',403);
         if (db.prepare('SELECT 1 FROM applications WHERE student_code=? AND round_code=?')
           .get(student.code,roundCode)) bad('Bạn đã nộp hồ sơ trong đợt này',409);
+        // Đang ở / đang được giữ giường: thuật toán sẽ bỏ qua hồ sơ mới → chặn từ đầu thay vì để chờ mãi.
+        if (activeContractOf(db,student.code))
+          bad('Bạn đang có hợp đồng lưu trú (đang ở hoặc chờ nhận phòng) nên không đăng ký thêm được. Liên hệ ban quản lý KTX nếu cần gia hạn hoặc đổi phòng',409);
         const applicationCode = 'HS' + randomBytes(8).toString('hex').toUpperCase();
         db.prepare(`INSERT INTO applications
           (code,student_code,round_code,room_type_code,evidence,submitted_at,status)
@@ -1133,15 +1365,50 @@ export async function handleAPI(db, config, req, res) {
       const reason = text(input.reason,'Lý do',{max:255,required:status==='KHONG_DAT'||status==='CHO_BO_SUNG'});
       const current = db.prepare('SELECT * FROM applications WHERE code=?').get(match[1]);
       if (!current) bad('Không tìm thấy hồ sơ',404);
-      if (current.status!=='CHO_DUYET') bad('Chỉ duyệt hồ sơ ở trạng thái Chờ duyệt');
+      // Thu hồi Đạt → Không đạt: dùng để lọc lại khi số hồ sơ Đạt vượt chỉ tiêu. Chỉ khi hồ sơ chưa có hợp đồng.
+      const revoking = current.status==='DAT' && status==='KHONG_DAT';
+      if (current.status!=='CHO_DUYET' && !revoking) bad('Chỉ duyệt hồ sơ ở trạng thái Chờ duyệt');
+      let message = status==='DAT' ? 'Đã duyệt hồ sơ Đạt' : revoking ? 'Đã thu hồi kết quả Đạt' : 'Đã cập nhật kết quả xét duyệt';
       inTransaction(db, () => {
+        if (revoking && db.prepare('SELECT 1 FROM dorm_contracts WHERE application_code=?').get(current.code))
+          bad('Hồ sơ đã có hợp đồng lưu trú, không thu hồi được. Hãy hủy hoặc thanh lý hợp đồng',409);
+        if (status==='DAT' && activeContractOf(db,current.student_code))
+          bad('Sinh viên đang có hợp đồng lưu trú (đang ở hoặc chờ nhận phòng), không duyệt thêm hồ sơ',409);
         const updated = db.prepare(`UPDATE applications SET status=?,reviewed_by=?,reviewed_at=?,review_reason=?
-          WHERE code=? AND status='CHO_DUYET'`)
-          .run(status,user.id,new Date().toISOString(),reason,current.code);
+          WHERE code=? AND status=?`)
+          .run(status,user.id,new Date().toISOString(),reason,current.code,current.status);
         if (updated.changes !== 1) bad('Hồ sơ đã được người khác xử lý',409);
-        audit(db,user,'REVIEW_APPLICATION','applications',current.code,{status,reason});
+        if (revoking) {
+          // Danh sách hồ sơ Đạt đã đổi → các phương án dự kiến của đợt không còn đúng.
+          const stale = db.prepare("UPDATE allocation_plans SET status='DA_HUY' WHERE round_code=? AND status='DU_KIEN'").run(current.round_code).changes;
+          if (stale) message += `; ${stale} phương án dự kiến của đợt đã bị hủy, cần tạo lại`;
+        }
+        if (status==='DAT') {
+          const round = db.prepare('SELECT quota FROM registration_rounds WHERE code=?').get(current.round_code);
+          const used = db.prepare(`SELECT
+              (SELECT COUNT(*) FROM applications a WHERE a.round_code=? AND a.status='DAT'
+                AND NOT EXISTS (SELECT 1 FROM dorm_contracts c WHERE c.application_code=a.code))
+            + (SELECT COUNT(*) FROM dorm_contracts c JOIN applications a ON a.code=c.application_code
+                WHERE a.round_code=? AND c.status IN ('CHO_NHAN_PHONG','CON_HIEU_LUC')) AS n`).get(current.round_code,current.round_code).n;
+          if (used > round.quota) message += `. Lưu ý: ${used} hồ sơ Đạt đã vượt chỉ tiêu ${round.quota}; cần thu hồi bớt trước khi phân phòng`;
+        }
+        audit(db,user,revoking?'REVOKE_APPLICATION':'REVIEW_APPLICATION','applications',current.code,{from:current.status,status,reason});
       });
-      return send(res,200,{message:status==='DAT'?'Đã duyệt hồ sơ Đạt':'Đã cập nhật kết quả xét duyệt'});
+      return send(res,200,{message});
+    }
+    match = path.match(/^\/api\/applications\/([A-Za-z0-9_-]+)\/withdraw$/);
+    if (method === 'POST' && match) {
+      // Sinh viên tự rút hồ sơ khi chưa có kết quả (Chờ duyệt / Chờ bổ sung). Đã Đạt thì liên hệ ban quản lý để thu hồi.
+      if (user.role!=='STUDENT') bad('Chỉ sinh viên được rút hồ sơ của mình',403);
+      inTransaction(db, () => {
+        const current = db.prepare('SELECT * FROM applications WHERE code=? AND student_code=?').get(match[1],user.student_code);
+        if (!current) bad('Không tìm thấy hồ sơ của bạn',404);
+        if (!['CHO_DUYET','CHO_BO_SUNG'].includes(current.status))
+          bad('Chỉ rút được hồ sơ đang chờ duyệt hoặc chờ bổ sung. Hồ sơ đã có kết quả, hãy liên hệ ban quản lý KTX',409);
+        db.prepare("DELETE FROM applications WHERE code=? AND status IN ('CHO_DUYET','CHO_BO_SUNG')").run(current.code);
+        audit(db,user,'WITHDRAW_APPLICATION','applications',current.code,{round:current.round_code});
+      });
+      return send(res,200,{message:'Đã rút hồ sơ đăng ký'});
     }
     bad('API không tồn tại',404);
   } catch (error) {

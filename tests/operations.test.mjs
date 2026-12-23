@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { moveIn, setup } from './helpers.mjs';
+import { monthsAgo, moveIn, setup } from './helpers.mjs';
 
 
 test('portal selection is verified against the account role',async t=>{
@@ -18,7 +18,7 @@ test('operations can record utilities, create invoices and reconcile payment',as
   await moveIn(x,await x.login('canbo@ktx.local','Canbo@123456'));
   const operations=await x.login('vanhanh@ktx.local','Vanhanh@123456');
   let r=await x.request('POST','/api/meter-readings',{
-    room_code:'B10-101',period:'2026-11',electricity_start:100,electricity_end:130,
+    room_code:'B10-101',period:monthsAgo(0),electricity_start:100,electricity_end:130,
     water_start:20,water_end:26,electricity_rate:3000,water_rate:10000
   },operations);
   assert.equal(r.status,201,JSON.stringify(r.data));

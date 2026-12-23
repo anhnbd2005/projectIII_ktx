@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api, asISO, dateTime, dateInputNow, fromISO, label, money } from '../api.js';
+import { api, asISO, dateTime, dateInputNow, defaultTerm, fromISO, label, money, termLabel } from '../api.js';
 import { useResources } from '../hooks.js';
 import { ActionForm, Button, Empty, ErrorBanner, Field, FilterInput, Hint, Loading, Panel, Section, Table, Tag } from '../components/UI.jsx';
 
@@ -7,7 +7,7 @@ const buildingDefault = {code:'',name:'',gender_policy:'NAM',floors:5,status:'HO
 const typeDefault = {code:'',name:'',capacity:4,monthly_fee:0,electricity_allowance:0,water_allowance:0};
 const roomDefault = {code:'',building_code:'',room_type_code:'',floor:1,status:'BINH_THUONG',is_shared:1};
 const studentDefault = {code:'',full_name:'',email:'',birth_date:'',gender:'NAM',school_code:'',program_code:'',cohort:'',province_code:'',commune_code:'',priority_group:'THUONG',training_score:'',phone:'',initial_password:''};
-const roundDefault = {code:'',title:'',semester:1,academic_year:'2026-2027',opens_at:dateInputNow(),closes_at:dateInputNow(14),quota:100,allowed_group:'TAT_CA',status:'SAP_MO'};
+const roundDefault = {code:'',title:'',semester:1,academic_year:'2026-2027',opens_at:dateInputNow(),closes_at:dateInputNow(14),quota:100,allowed_group:'TAT_CA',status:'SAP_MO',...defaultTerm(1,'2026-2027')};
 const options = items=>items.map(x=><option value={x} key={x}>{label(x)}</option>);
 
 function useFormSubmit(notify,reload) {
@@ -38,7 +38,10 @@ export function DashboardPage({user}) {
     ['Phòng',t.rooms,'Các phòng đã tạo'],
     ['Giường trống',t.beds_free,'Tổng số giường: '+t.beds_total],
     ['Đợt đang mở',t.rounds_open,'Đang tiếp nhận hồ sơ'],
-    ['Chờ xử lý',t.applications_pending,'Hồ sơ chờ duyệt / bổ sung']
+    ['Chờ xử lý',t.applications_pending,'Hồ sơ chờ duyệt / bổ sung'],
+    ['Chờ nhận phòng',t.contracts_waiting,'Hợp đồng đã xếp, sinh viên chưa đến'],
+    ['Đang ở',t.contracts_active,t.contracts_expired?`${t.contracts_expired} hợp đồng đã hết hạn, cần thanh lý`:'Hợp đồng còn hiệu lực'],
+    ['Hóa đơn quá hạn',t.invoices_overdue,`Yêu cầu sửa chữa đang mở: ${t.requests_open??0}`]
   ];
   return <Section title={`Xin chào, ${user.full_name}!`} subtitle="Tổng quan tình hình đăng ký và sử dụng chỗ ở ký túc xá.">
     <div className="stats-grid">{tiles.map(([title,value,description])=><Panel key={title} className="stat-card"><span className="stat-name">{title}</span><strong className="stat-number">{value}</strong><span className="stat-sub">{description}</span></Panel>)}</div>
@@ -198,6 +201,9 @@ export function RoundsPage({notify}) {
   const [form,setForm]=useState(roundDefault),[editing,setEditing]=useState('');
   const items=data['/api/rounds']||[];
   const locked=!!editing && !!items.find(x=>x.code===editing)?.applications_count;
+  const termLocked=!!editing && !!items.find(x=>x.code===editing)?.contracts_count;
+  // Đổi học kỳ / năm học → điền lại thời hạn hợp đồng mặc định của kỳ đó.
+  const setPeriod=(key,value)=>{const next={...form,[key]:value};setForm({...next,...(termLocked?{}:defaultTerm(next.semester,next.academic_year))});};
   function reset(){setEditing('');setForm({...roundDefault,opens_at:dateInputNow(),closes_at:dateInputNow(14)});}
   const toBackend = x => ({...x,opens_at:asISO(x.opens_at),closes_at:asISO(x.closes_at)});
   const edit = x=>{setEditing(x.code);setForm({...x,opens_at:fromISO(x.opens_at),closes_at:fromISO(x.closes_at)});window.scrollTo({top:0,behavior:'smooth'});};
@@ -213,18 +219,20 @@ export function RoundsPage({notify}) {
         onSubmit={e=>{e.preventDefault();void submit(editing?`/api/rounds/${editing}`:'/api/rounds',editing?'PUT':'POST',toBackend(form),reset);}}>
         <Field label="Mã đợt" required><input required value={form.code} disabled={!!editing} placeholder="DOT-K70-1" onChange={e=>setForm({...form,code:e.target.value})}/></Field>
         <Field label="Tên đợt" required><input required value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></Field>
-        <Field label="Năm học" required><input required disabled={locked} placeholder="2026-2027" value={form.academic_year} onChange={e=>setForm({...form,academic_year:e.target.value})}/></Field>
-        <Field label="Học kỳ" required><select value={form.semester} disabled={locked} onChange={e=>setForm({...form,semester:Number(e.target.value)})}><option value="1">Học kỳ 1</option><option value="2">Học kỳ 2</option><option value="3">Học kỳ hè</option></select></Field>
+        <Field label="Năm học" required><input required disabled={locked} placeholder="2026-2027" value={form.academic_year} onChange={e=>setPeriod('academic_year',e.target.value)}/></Field>
+        <Field label="Học kỳ" required><select value={form.semester} disabled={locked} onChange={e=>setPeriod('semester',Number(e.target.value))}><option value="1">Học kỳ 1</option><option value="2">Học kỳ 2</option><option value="3">Học kỳ hè</option></select></Field>
         <Field label="Đối tượng được đăng ký" required><select value={form.allowed_group} disabled={locked} onChange={e=>setForm({...form,allowed_group:e.target.value})}>{options(['TAT_CA','UT1','UT2','UT3','THUONG'])}</select></Field>
         <Field label="Chỉ tiêu" required><input type="number" required min="1" disabled={locked} value={form.quota} onChange={e=>setForm({...form,quota:e.target.value})}/></Field>
         <Field label="Mở từ" required><input type="datetime-local" required disabled={locked} value={form.opens_at} onChange={e=>setForm({...form,opens_at:e.target.value})}/></Field>
         <Field label="Đóng lúc" required><input type="datetime-local" required value={form.closes_at} onChange={e=>setForm({...form,closes_at:e.target.value})}/></Field>
         <Field label="Trạng thái"><select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{options(['SAP_MO','DANG_MO','DA_DONG'])}</select></Field>
+        <Field label="Hợp đồng từ tháng" required hint="Tự điền theo học kỳ; sửa nếu kỳ ở thực tế khác."><input type="month" required disabled={termLocked} value={form.term_start||''} onChange={e=>setForm({...form,term_start:e.target.value})}/></Field>
+        <Field label="Hợp đồng đến tháng" required hint="Tính tiền phòng theo tháng trong khoảng này."><input type="month" required disabled={termLocked} value={form.term_end||''} onChange={e=>setForm({...form,term_end:e.target.value})}/></Field>
       </ActionForm>
-      {locked&&<Hint>Đợt đã có hồ sơ: khóa chỉ tiêu, đối tượng, kỳ và ngày mở để bảo đảm công bằng. Bạn vẫn có thể cập nhật hạn đóng và trạng thái.</Hint>}
+      {locked&&<Hint>Đợt đã có hồ sơ: khóa chỉ tiêu, đối tượng, kỳ và ngày mở để bảo đảm công bằng. Bạn vẫn có thể cập nhật hạn đóng và trạng thái.{termLocked?' Đợt đã có hợp đồng nên thời hạn hợp đồng cũng bị khóa.':''}</Hint>}
     </Panel>
     <Panel title="Danh sách đợt"><ErrorBanner message={error}/>{loading?<Loading/>:<Table headers={['Đợt','Thời gian','Nhóm đăng ký','Hồ sơ Đạt / chỉ tiêu','Trạng thái','Thao tác']} empty={!items.length}>
-      {items.map(x=><tr key={x.code}><td><strong>{x.title}</strong><small className="subcell">{x.code} · HK{x.semester} {x.academic_year}</small></td><td>{dateTime(x.opens_at)}<small className="subcell">Đến: {dateTime(x.closes_at)}</small></td><td>{label(x.allowed_group)}</td><td><strong>{x.approved_count}/{x.quota}</strong><small className="subcell">{x.applications_count} hồ sơ đã nộp</small></td><td><Tag value={x.status}/></td><td className="actions"><Button variant="link" onClick={()=>edit(x)}>Sửa</Button>{x.status==='SAP_MO'&&<Button variant="link" onClick={()=>changeStatus(x,'DANG_MO')}>Mở đợt</Button>}{x.status==='DANG_MO'&&<Button variant="link" onClick={()=>changeStatus(x,'DA_DONG')}>Đóng đợt</Button>}</td></tr>)}
+      {items.map(x=><tr key={x.code}><td><strong>{x.title}</strong><small className="subcell">{x.code} · HK{x.semester} {x.academic_year}</small></td><td>{dateTime(x.opens_at)}<small className="subcell">Đến: {dateTime(x.closes_at)}</small><small className="subcell">Hợp đồng: {termLabel(x.term_start,x.term_end)}</small></td><td>{label(x.allowed_group)}</td><td><strong>{x.approved_count}/{x.quota}</strong><small className="subcell">{x.applications_count} hồ sơ đã nộp</small></td><td><Tag value={x.status}/></td><td className="actions"><Button variant="link" onClick={()=>edit(x)}>Sửa</Button>{x.status==='SAP_MO'&&<Button variant="link" onClick={()=>changeStatus(x,'DANG_MO')}>Mở đợt</Button>}{x.status==='DANG_MO'&&<Button variant="link" onClick={()=>changeStatus(x,'DA_DONG')}>Đóng đợt</Button>}</td></tr>)}
     </Table>}</Panel>
     <div className="info-row"><div className="info-badge">i</div><p>Đóng đợt sẽ ngừng tiếp nhận hồ sơ mới. Sau khi hoàn tất xét duyệt, cán bộ tạo và kiểm tra phương án tại chức năng <strong>Phân phòng</strong>.</p></div>
   </Section>;

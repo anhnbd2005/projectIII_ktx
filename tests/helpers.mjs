@@ -44,7 +44,14 @@ export async function setup() {
 }
 
 /** Giả lập bước xác nhận phân phòng (hợp đồng Chờ nhận phòng, giường Giữ chỗ) rồi nhận phòng qua API. */
-export async function moveIn(x,manager,{application='HS-DEMO-01',student='SV001',bed='B10-101-1',contract='HD-TEST'}={}) {
+/** Tháng cách đây n tháng theo giờ máy (YYYY-MM); n âm là tháng sau. */
+export function monthsAgo(n=0) {
+  const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-n);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+}
+
+/** since: nhận phòng từ n tháng trước (để test tính tiền nhiều tháng). term: [từ tháng, đến tháng] của hợp đồng. */
+export async function moveIn(x,manager,{application='HS-DEMO-01',student='SV001',bed='B10-101-1',contract='HD-TEST',since=0,term=null}={}) {
   const managerId=x.db.prepare("SELECT id FROM accounts WHERE role='MANAGER'").get().id;
   x.db.prepare("UPDATE applications SET status='DAT' WHERE code=?").run(application);
   x.db.prepare("UPDATE beds SET status='GIU_CHO' WHERE code=?").run(bed);
@@ -52,4 +59,6 @@ export async function moveIn(x,manager,{application='HS-DEMO-01',student='SV001'
     VALUES(?,?,?,?,'CHO_NHAN_PHONG',?,?)`).run(contract,application,student,bed,managerId,new Date().toISOString());
   const r=await x.request('POST',`/api/contracts/${contract}/check-in`,{},manager);
   if(r.status!==200)throw Error(JSON.stringify(r.data));
+  if(term)x.db.prepare('UPDATE dorm_contracts SET term_start=?,term_end=? WHERE code=?').run(term[0],term[1],contract);
+  if(since)x.db.prepare('UPDATE dorm_contracts SET checked_in_at=? WHERE code=?').run(`${monthsAgo(since)}-01T08:00:00.000Z`,contract);
 }
